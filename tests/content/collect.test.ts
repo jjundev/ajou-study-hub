@@ -12,6 +12,21 @@ import { verifySnapshot } from "../../tools/content/source.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 describe("dependency closure", () => {
+  it("omits the project report download while retaining the study-note link", async () => {
+    const f = await createSourceFixture();
+    const quiz = "복습노트/프로젝트/도어락_구두평가.html";
+    const note = '<a href="도어락_설계설명.html#t-lock">설계설명 보기</a>';
+    try {
+      await f.write(quiz, note + '<a href="../../보고서/프로젝트/제출용/FPGA_설계_결과보고서.pdf">결과보고서 보기</a>');
+      await f.write("복습노트/프로젝트/도어락_설계설명.html", "");
+      await f.track();
+      const snapshot = await inspectSources([f.config], f.settings);
+      const graph = await collectDependencies(snapshot, await buildCatalog(snapshot), [f.config]);
+      expect(graph.issues).toEqual([]);
+      expect(graph.files).toHaveLength(2);
+      expect(new TextDecoder().decode(graph.files.find(file => file.sourcePath === quiz)?.bytes)).toBe(note);
+    } finally { await f.dispose(); }
+  });
   it.each(['untracked.txt', '.env'])('rejects tracked child aliases to unselected %s bytes at inspection', async target => {
     const f = await createSourceFixture();
     try {

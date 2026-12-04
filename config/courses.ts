@@ -11,9 +11,15 @@ export type CourseConfig = Course & {
   groupRules: GroupRule[];
   typeRules: TypeRule[];
   extraFiles: string[];
+  omittedLinks?: Record<string, string[]>;
 };
 import { logicWorkbookFigures } from "./dynamic-assets.js";
 const additionalRoots: Record<string, string[]> = {
+  "logic-lab": [
+    "보고서/프로젝트/FPGA/quartus/door_lock.qsf",
+    ...["display_ctrl", "door_lock", "key_decode", "key_input", "seg_driver", "tick_gen"]
+      .map(name => `보고서/프로젝트/FPGA/rtl/${name}.v`),
+  ],
   "circuits-2": [
     "workbook/pdf/ch09-문제.pdf",
     "workbook/pdf/ch10-문제.pdf",
@@ -65,12 +71,19 @@ export const courses: CourseConfig[] = [
   repo: repo!,
   semester: "2026-2",
   contentRoot: "복습노트",
+  ...(id === "logic-lab" ? { omittedLinks: {
+    "복습노트/프로젝트/도어락_구두평가.html": ["보고서/프로젝트/제출용/FPGA_설계_결과보고서.pdf"],
+  } } : {}),
   allowedRoots: ["복습노트", ...(additionalRoots[id!] ?? [])],
   groupRules: id === "logic-lab"
-    ? groupRules.map(rule => rule.kind === "experiment"
+    ? [...groupRules.map(rule => rule.kind === "experiment"
       ? { ...rule, pattern: "^실험(?:0[1-9]|[1-9][0-9])$" }
-      : rule)
+      : rule), { kind: "supplement", pattern: "^프로젝트$" }]
     : groupRules,
-  typeRules,
+  typeRules: id === "logic-lab" ? [
+    ...typeRules,
+    { pattern: "^도어락_설계설명\\.html$", type: "note" },
+    { pattern: "^도어락_구두평가\\.html$", type: "check" },
+  ] : typeRules,
   extraFiles: id === "logic-lab" ? logicWorkbookFigures : [],
 }));

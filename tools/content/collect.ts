@@ -4,7 +4,7 @@ import type { CourseConfig } from "../../config/courses.js";
 import { contentUrl, type Catalog, type DocumentInfo, type Issue } from "../../src/content/model.js";
 import type { SourceSnapshot } from "./source.js";
 import { resolveReference, sourcePath } from "./paths.js";
-import { extractReferences, extractBase } from "./references.js";
+import { extractReferences, extractBase, omitDownloadLinks } from "./references.js";
 import { documentTitle } from "./catalog.js";
 export type CollectedFile = {
   courseId: string;
@@ -59,7 +59,7 @@ export async function collectDependencies(
       const captured = snapshot.selectedFiles.find(
         (f) => f.courseId === item.courseId && f.sourcePath === item.path,
       );
-      const bytes =
+      let bytes =
           captured?.bytes ??
           (await snapshot.readFile(item.courseId, item.path)),
         text = new TextDecoder().decode(bytes);
@@ -68,6 +68,14 @@ export async function collectDependencies(
         : /\.css$/i.test(item.path)
           ? "css"
           : "asset";
+      const omittedLinks = config.omittedLinks?.[item.path];
+      if (kind === "html" && omittedLinks?.length) {
+        const filtered = omitDownloadLinks(text, item.path, omittedLinks);
+        if (filtered !== text) {
+          text = filtered;
+          bytes = new TextEncoder().encode(text);
+        }
+      }
       graph.files.push({
         courseId: item.courseId,
         sourcePath: item.path,

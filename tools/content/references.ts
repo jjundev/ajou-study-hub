@@ -1,6 +1,29 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import postcss from "postcss";
 import valueParser from "postcss-value-parser";
+import { posix } from "node:path";
+
+/** Remove local download links omitted from the hub before dependency collection. */
+export function omitDownloadLinks(html: string, sourcePath: string, targets: string[]): string {
+  const ranges: { startOffset: number; endOffset: number }[] = [];
+  const base = new URL(sourcePath, "https://source.invalid/");
+  function visit(node: DefaultTreeAdapterMap["node"]): void {
+    if ("tagName" in node && node.tagName === "a" && node.sourceCodeLocation) {
+      const href = node.attrs.find(attr => attr.name === "href")?.value;
+      const url = href && URL.parse(href, base);
+      if (url && url.origin === base.origin && targets.some(target =>
+        url.pathname === new URL(posix.join("/", target), base).pathname)) {
+        ranges.push(node.sourceCodeLocation);
+        return;
+      }
+    }
+    if ("childNodes" in node) node.childNodes.forEach(visit);
+  }
+  visit(parse(html, { sourceCodeLocationInfo: true }));
+  for (const { startOffset, endOffset } of ranges.reverse())
+    html = html.slice(0, startOffset) + html.slice(endOffset);
+  return html;
+}
 // Srcset URLs extend through commas until whitespace; only trailing commas
 // terminate a candidate without descriptors. This preserves data URL payloads.
 export function mapSrcset(
