@@ -21,7 +21,23 @@
 
 ## 실행 확인과 정지
 
-독립 과목 실행의 `course-verification-<과목 ID>-<시도 번호>` 아티팩트에서 해당 원본 커밋, 검증 수, 게시 결과를 확인합니다. `rolled-back`은 이전 버전으로 복구한 결과입니다. `outcome-unknown`이면 후보와 활성 버전을 확인한 후 다음 게시를 결정합니다. 통합 배포에서는 `published-public-verified`와 배포 ID, 버전 ID, 카탈로그 해시를 확인합니다. 로컬에서 수동 배포가 필요하면 [배포 운영 안내](deployment.md#운영-주소에-수동-공개-게시)를 따릅니다.
+독립 과목 실행의 `course-verification-<과목 ID>-<시도 번호>` 아티팩트에서 해당 원본 커밋, 검증 수, 게시 결과를 확인합니다. `rolled-back`은 이전 버전으로 복구한 결과입니다.
+
+게시가 실패하면 실행 로그와 요약에 `CI_COURSE_PUBLISH_FAILED_OR_UNCONFIRMED reason=<사유>`가 남습니다. 사유는 고정된 코드와 Worker 버전 ID만 포함합니다.
+
+| 사유 | 의미 |
+|---|---|
+| `missing-checkpoint` | 운영 중인 버전이 검증 기록에도, 미확인 후보 기록에도 없어 게시를 멈춤. 함께 표시된 `active` 버전을 확인한 뒤 확인된 버전을 `STUDY_HUB_COURSE_WORKER_BASELINES`에 등록하거나 검증된 버전으로 되돌림 |
+| `previous-catalog-mismatch` | 기록은 있으나 공개 카탈로그가 그 기록과 다름 |
+| `outcome-unknown:<단계>` | 업로드·반영·게시 후 확인·되돌리기 중 해당 단계의 결과를 확인하지 못함 |
+| `rolled-back` | 게시 후 확인에 실패해 이전 버전으로 되돌림 |
+| `routing-mismatch`, `worker-*`, `active-version-unreadable` | 운영 라우팅이나 Cloudflare Worker 상태를 확인하지 못함 |
+
+`outcome-unknown`이면서 이번 실행의 후보가 운영 중이면, 그 버전을 GitHub 배포 기록에 `study-hub-unconfirmed-course` 작업(상태 `error`)으로 남깁니다. 다음 실행은 검증 기록이 없을 때 이 기록이 **현재 운영 버전과 정확히 일치하는 경우에만** 이전 버전으로 인정하고 이어서 게시합니다. 번들이 같으면 전체 공개 응답을 다시 확인해 검증 기록으로 승격하고, 다르면 새 후보를 게시합니다. 게시 후 확인에 실패하면 그 버전으로 되돌립니다. 출처를 알 수 없는 버전은 이전처럼 덮어쓰지 않습니다. 게시 후 확인은 일시적인 응답 오류도 대기 후 다시 시도합니다.
+
+과목 게시가 실패하면 `[학습 허브] <과목 ID> 자동 게시 실패` 이슈를 하나 열고, 실패가 이어지는 동안 연속 실패 횟수와 마지막 사유를 갱신합니다. 다음 게시가 성공하면 이슈를 자동으로 닫습니다. `verify` 실행과 자동 게시가 꺼진 상태에서는 이슈를 만들지 않습니다.
+
+통합 배포에서는 `published-public-verified`와 배포 ID, 버전 ID, 카탈로그 해시를 확인합니다. 로컬에서 수동 배포가 필요하면 [배포 운영 안내](deployment.md#운영-주소에-수동-공개-게시)를 따릅니다.
 
 자동 게시를 멈추려면 `STUDY_HUB_AUTOMATIC_UPDATES`를 `disabled`로 바꾸고 실행 중인 배포가 있는지 확인합니다. `upload-started-outcome-unknown` 또는 `uploaded-postcheck-pending`이면 재실행 전에 현재 Worker 버전과 실행 요약의 이전 버전을 대조합니다. 게시 후 운영 응답 확인에 실패한 경우 [수동 복구 절차](deployment.md#운영-주소에-수동-공개-게시)를 따릅니다.
 

@@ -31,3 +31,16 @@ test('course workflow scopes concurrency, checkout and publishing credentials', 
   expect(writes.map((step: any) => step.id)).toEqual(['publish-course']);
   expect(writes[0].if).toContain('!inputs.verify_only');
 });
+
+test('records an unconfirmed live candidate with the GitHub token only and exposes the failure code', async () => {
+  const workflow = parse(await readFile('.github/workflows/study-hub-course-worker.yml', 'utf8'));
+  const job = workflow.jobs.course;
+  const steps = job.steps;
+  const publish = steps.findIndex((step: any) => step.id === 'publish-course');
+  const record = steps.findIndex((step: any) => String(step.run ?? '').includes('course-worker-checkpoint.ts save-unconfirmed'));
+  expect(record).toBeGreaterThan(publish);
+  expect(steps[record].if).toContain("steps.publish-course.outputs.unconfirmed == 'true'");
+  expect(steps[record].env).toEqual({ GH_TOKEN: '${{ github.token }}' });
+  expect(job.outputs.publish_reason).toBe('${{ steps.publish-course.outputs.reason }}');
+  expect(workflow.on.workflow_call.outputs.publish_reason.value).toBe('${{ jobs.course.outputs.publish_reason }}');
+});

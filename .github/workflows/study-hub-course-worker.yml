@@ -17,6 +17,10 @@ on:
         required: false
       CLOUDFLARE_READ_TOKEN:
         required: false
+    outputs:
+      publish_reason:
+        description: Fixed failure code from the publish step; empty when publishing succeeded or never started
+        value: ${{ jobs.course.outputs.publish_reason }}
 permissions:
   contents: read
   actions: read
@@ -33,6 +37,8 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    outputs:
+      publish_reason: ${{ steps.publish-course.outputs.reason }}
     defaults:
       run:
         shell: bash
@@ -146,6 +152,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --import tsx tools/ci/course-worker-checkpoint.ts save
+      - name: Record an unconfirmed live candidate for the next run
+        if: ${{ always() && steps.publish-course.outcome == 'failure' && steps.publish-course.outputs.unconfirmed == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --import tsx tools/ci/course-worker-checkpoint.ts save-unconfirmed
       - name: Save verified course checkpoint
         if: ${{ always() && steps.publish-course.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -162,4 +173,5 @@ jobs:
           path: |
             app/.reports/course-worker/${{ inputs.course_id }}/verification.json
             app/.reports/course-worker/${{ inputs.course_id }}/publish-receipt.json
+            app/.reports/course-worker/${{ inputs.course_id }}/unconfirmed.json
           retention-days: 14

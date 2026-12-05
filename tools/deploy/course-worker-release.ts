@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cp, readFile, realpath } from 'node:fs/promises';
+import { appendFile, cp, readFile, realpath } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,14 +18,31 @@ import type { Catalog } from '../../src/content/model.js';
 
 type Fingerprint = Pick<CourseWorkerProof, 'bundleHash' | 'catalogHash' | 'sourceSha'>;
 export type CourseWorkerCheckpoint = Fingerprint & { courseId: CourseId; workerId: string; versionId: string };
+/** Which step left the outcome unconfirmed. Safe to log: fixed codes only. */
+export type UnknownOutcomeReason =
+  | 'upload-unconfirmed' | 'active-changed-before-promotion' | 'promotion-unconfirmed'
+  | 'postcheck-error' | 'active-changed-after-postcheck' | 'rollback-precondition' | 'rollback-unconfirmed';
 export type CourseWorkerReceipt = {
   status: 'verified' | 'unchanged' | 'rolled-back' | 'outcome-unknown';
   courseId: CourseId; previousVersionId: string; candidateVersionId?: string;
   active?: ActiveDeployment; checkpoint?: CourseWorkerCheckpoint;
+  /** Set when the previous active version came from an unconfirmed candidate record instead of a verified checkpoint. */
+  adoptedUnconfirmed?: true;
+  reason?: UnknownOutcomeReason;
 };
+
+/** Fixed, log-safe failure codes for errors thrown before a receipt exists. */
+export class CoursePublishError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
 
 type PublishOptions = {
   courseId: CourseId; proof: Fingerprint; checkpoint?: CourseWorkerCheckpoint;
+  /**
+   * A candidate this pipeline uploaded and promoted whose postcheck never confirmed it.
+   * It may stand in for the previous checkpoint only while it is still the exact active version.
+   */
+  unconfirmed?: CourseWorkerCheckpoint;
   readTarget(): Promise<CourseWorkerTarget>; checkRouting(): Promise<void>;
   upload(target: CourseWorkerTarget): Promise<string>;
   promote(target: CourseWorkerTarget, version: string): Promise<void>;
@@ -45,7 +62,7 @@ export async function assertProductionRouting(expected: StaticWorkerProfile, ori
       if (!response.ok || !isDeepStrictEqual(await response.json(), routingDescriptor(expected))) throw Error();
     });
   } catch {
-    throw Error('Production routing does not match the selected profile');
+    throw new CoursePublishError('routing-mismatch', 'Production routing does not match the selected profile');
   }
 }
 
@@ -80,8 +97,26 @@ export async function probeCourseFiles(origin: string, courseId: CourseId, catal
   }
 }
 
-function knownCheckpoint(input: PublishOptions, target: CourseWorkerTarget): input is PublishOptions & { checkpoint: CourseWorkerCheckpoint } {
-  const record = input.checkpoint;
+/**
+ * Retries the public postcheck while a new version propagates. A transient (non-definitive) error is retried
+ * like a mismatch; it only surfaces when the final attempt still cannot decide.
+ */
+export async function probeUntilConfirmed(check: () => Promise<boolean>, waits: readonly number[] = [0, 1000, 3000, 6000]): Promise<boolean> {
+  let failure: { error: unknown } | undefined;
+  for (const wait of waits) {
+    await delay(wait);
+    try {
+      if (await check()) return true;
+      failure = undefined;
+    } catch (error) {
+      failure = { error };
+    }
+  }
+  if (failure) throw failure.error;
+  return false;
+}
+
+function describesActive(record: CourseWorkerCheckpoint | undefined, target: CourseWorkerTarget): record is CourseWorkerCheckpoint {
   return !!record && record.courseId === target.courseId && record.workerId === target.workerId &&
     record.versionId === target.active.versionId && /^[a-f0-9]{64}$/.test(record.bundleHash) &&
     /^[a-f0-9]{64}$/.test(record.catalogHash) && /^[a-f0-9]{40}$/.test(record.sourceSha);
@@ -90,15 +125,24 @@ function knownCheckpoint(input: PublishOptions, target: CourseWorkerTarget): inp
 export async function publishCourseVersion(input: PublishOptions): Promise<CourseWorkerReceipt> {
   await input.checkRouting();
   const target = await input.readTarget();
-  if (target.courseId !== input.courseId || target.workerName !== courseWorkers[input.courseId].name) throw Error('Wrong course publish target');
-  const previousVersionId = target.active.versionId;
-  const base = { courseId: input.courseId, previousVersionId };
-  if (!knownCheckpoint(input, target) || !await input.probePrevious(input.checkpoint)) {
-    throw Error('Active course version is missing a verified checkpoint');
+  if (target.courseId !== input.courseId || target.workerName !== courseWorkers[input.courseId].name) {
+    throw new CoursePublishError('wrong-target', 'Wrong course publish target');
   }
-  if (input.checkpoint.bundleHash === input.proof.bundleHash &&
-      input.checkpoint.catalogHash === input.proof.catalogHash && await input.probe()) {
-    return { ...base, status: 'unchanged', active: target.active, checkpoint: { ...input.checkpoint, sourceSha: input.proof.sourceSha } };
+  const previousVersionId = target.active.versionId;
+  // A verified checkpoint wins. Otherwise only a candidate this pipeline itself promoted, and which is still
+  // the exact active version, may stand in; a version of unknown origin is never overwritten.
+  const adopted = !describesActive(input.checkpoint, target) && describesActive(input.unconfirmed, target);
+  const previous = adopted ? input.unconfirmed : input.checkpoint;
+  const base = { courseId: input.courseId, previousVersionId, ...(adopted ? { adoptedUnconfirmed: true as const } : {}) };
+  if (!describesActive(previous, target)) {
+    throw new CoursePublishError('missing-checkpoint', 'Active course version is missing a verified checkpoint');
+  }
+  if (!await input.probePrevious(previous)) {
+    throw new CoursePublishError('previous-catalog-mismatch', 'Active course version is missing a verified checkpoint');
+  }
+  if (previous.bundleHash === input.proof.bundleHash &&
+      previous.catalogHash === input.proof.catalogHash && await input.probe()) {
+    return { ...base, status: 'unchanged', active: target.active, checkpoint: { ...previous, sourceSha: input.proof.sourceSha } };
   }
   let candidateVersionId: string | undefined;
   async function reread() {
@@ -108,17 +152,18 @@ export async function publishCourseVersion(input: PublishOptions): Promise<Cours
     }
     return current;
   }
-  const unknown = (active?: ActiveDeployment): CourseWorkerReceipt => ({ ...base, status: 'outcome-unknown', candidateVersionId, active });
+  const unknown = (reason: UnknownOutcomeReason, active?: ActiveDeployment): CourseWorkerReceipt =>
+    ({ ...base, status: 'outcome-unknown', reason, candidateVersionId, active });
   try {
     const candidate = await input.upload(target);
-    if (!workerVersionId.test(candidate) || candidate === previousVersionId) return unknown((await reread()).active);
+    if (!workerVersionId.test(candidate) || candidate === previousVersionId) return unknown('upload-unconfirmed', (await reread()).active);
     candidateVersionId = candidate;
   } catch {
-    return unknown((await reread().catch(() => undefined))?.active);
+    return unknown('upload-unconfirmed', (await reread().catch(() => undefined))?.active);
   }
   await input.checkRouting();
   const before = await reread();
-  if (!isDeepStrictEqual(before.active, target.active)) return unknown(before.active);
+  if (!isDeepStrictEqual(before.active, target.active)) return unknown('active-changed-before-promotion', before.active);
   try {
     await input.promote(target, candidateVersionId);
   } catch {
@@ -126,38 +171,65 @@ export async function publishCourseVersion(input: PublishOptions): Promise<Cours
   }
   const readActive = async () => (await reread()).active;
   const deployed = await waitForWorkerVersion(readActive, before.active, candidateVersionId).catch(() => undefined);
-  if (deployed?.versionId !== candidateVersionId) return unknown(deployed);
+  if (deployed?.versionId !== candidateVersionId) return unknown('promotion-unconfirmed', deployed);
   try {
     if (await input.probe()) {
       const verified = await reread();
-      if (!isDeepStrictEqual(verified.active, deployed)) return unknown(verified.active);
+      if (!isDeepStrictEqual(verified.active, deployed)) return unknown('active-changed-after-postcheck', verified.active);
       return { ...base, status: 'verified', candidateVersionId, active: verified.active,
         checkpoint: { courseId: input.courseId, workerId: target.workerId, versionId: candidateVersionId, ...input.proof } };
     }
   } catch {
-    return unknown(deployed);
+    return unknown('postcheck-error', deployed);
   }
   const current = await reread().catch(() => undefined);
-  if (!current || !knownCheckpoint(input, target) || !isDeepStrictEqual(current.active, deployed)) return unknown(current?.active);
+  if (!current || !isDeepStrictEqual(current.active, deployed)) return unknown('rollback-precondition', current?.active);
   try {
     await input.checkRouting();
-    if (!isDeepStrictEqual((await reread()).active, deployed)) return unknown();
+    if (!isDeepStrictEqual((await reread()).active, deployed)) return unknown('rollback-precondition');
     await input.rollback(target, previousVersionId);
     const restored = await waitForWorkerVersion(readActive, deployed, previousVersionId);
-    if (restored.versionId === previousVersionId && await input.probePrevious(input.checkpoint)) return { ...base, status: 'rolled-back', candidateVersionId, active: restored, checkpoint: input.checkpoint };
-    return unknown(restored);
+    if (restored.versionId === previousVersionId && await input.probePrevious(previous)) return { ...base, status: 'rolled-back', candidateVersionId, active: restored, checkpoint: previous };
+    return unknown('rollback-unconfirmed', restored);
   } catch {
-    return unknown((await reread().catch(() => undefined))?.active);
+    return unknown('rollback-unconfirmed', (await reread().catch(() => undefined))?.active);
   }
+}
+
+/**
+ * The candidate is live but unconfirmed: record it so a later run can recognise its own promotion
+ * instead of stalling on "missing checkpoint" forever.
+ */
+export function unconfirmedLiveCandidate(receipt: CourseWorkerReceipt, workerId: string, proof: Fingerprint): CourseWorkerCheckpoint | undefined {
+  const version = receipt.candidateVersionId;
+  if (receipt.status !== 'outcome-unknown' || !version || receipt.active?.versionId !== version) return undefined;
+  return { courseId: receipt.courseId, workerId, versionId: version,
+    sourceSha: proof.sourceSha, bundleHash: proof.bundleHash, catalogHash: proof.catalogHash };
+}
+
+const safeCodes = new Map<string, string>([
+  ['Course is outside the deployed profile', 'outside-profile'],
+  ['Invalid course Worker settings', 'invalid-settings'],
+  ['Course Worker identity mismatch', 'worker-identity-mismatch'],
+  ['Course Worker exposure could not be verified', 'worker-exposure-unverified'],
+  ['Course Worker has a public route', 'worker-public-route'],
+  ['Cloudflare active Worker version could not be verified', 'active-version-unreadable'],
+  ['Cloudflare publish credentials required', 'missing-credentials'],
+]);
+
+/** Maps an error to a fixed code; provider text and paths never reach the log. */
+export function publishFailureCode(error: unknown): string {
+  if (error instanceof CoursePublishError) return error.code;
+  return (error instanceof Error && safeCodes.get(error.message)) || 'unexpected';
 }
 
 export type CourseWorkerReleaseInput = CourseWorkerProofInput & {
   proof: CourseWorkerProof; settings: CourseWorkerSettings; profile: StaticWorkerProfile; checkpoint?: CourseWorkerCheckpoint;
-  token?: string; readOptions?: ReadOptions;
+  unconfirmed?: CourseWorkerCheckpoint; token?: string; readOptions?: ReadOptions;
 };
 
 export async function releaseCourseWorker(input: CourseWorkerReleaseInput): Promise<CourseWorkerReceipt> {
-  const { courseId, profile, settings, project, outputDir, proof, manifest, checkpoint } = input;
+  const { courseId, profile, settings, project, outputDir, proof, manifest, checkpoint, unconfirmed } = input;
   if (!boundCourseIds(profile).includes(courseId)) throw Error('Course is outside the deployed profile');
   await assertCourseWorkerProof(input);
   const { catalog } = await inspectCourseArtifact(outputDir, courseId, manifest);
@@ -166,7 +238,7 @@ export async function releaseCourseWorker(input: CourseWorkerReleaseInput): Prom
       const isolated = resolve(directory, 'assets');
       await cp(outputDir, isolated, { recursive: true, force: false, errorOnExist: true });
       return publishCourseVersion({
-        courseId, proof: { sourceSha: proof.sourceSha, bundleHash: proof.bundleHash, catalogHash: proof.catalogHash }, checkpoint,
+        courseId, proof: { sourceSha: proof.sourceSha, bundleHash: proof.bundleHash, catalogHash: proof.catalogHash }, checkpoint, unconfirmed,
         readTarget: () => readCourseWorkerTarget(courseId, settings, input.readOptions),
         checkRouting: () => assertProductionRouting(profile, publicProductionUrl),
         async upload() {
@@ -174,20 +246,34 @@ export async function releaseCourseWorker(input: CourseWorkerReleaseInput): Prom
           return uploadedVersion(await run(['versions', 'upload', '--strict']));
         },
         async promote(_target, version) { await run(['versions', 'deploy', version + '@100%', '--yes']); },
-        async probe() {
-          for (const wait of [0, 1000, 3000, 6000]) {
-            await delay(wait);
-            if (await probeCourseFiles(publicProductionUrl, courseId, catalog, manifest.outputs)) return true;
-          }
-          return false;
-        },
+        probe: () => probeUntilConfirmed(() => probeCourseFiles(publicProductionUrl, courseId, catalog, manifest.outputs)),
         probePrevious: checkpoint => probePreviousCatalog(courseId, checkpoint),
         async rollback(_target, version) { await run(['rollback', version, '--yes']); },
       });
     });
 }
 
+async function readRecords(path: string): Promise<CourseWorkerCheckpoint[]> {
+  try {
+    const rows: unknown = JSON.parse(await readFile(path, 'utf8'));
+    if (!Array.isArray(rows)) throw Error();
+    return rows;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return [];
+  }
+}
+
+async function reportOutcome(values: Record<string, string>, summary: string) {
+  const { GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: stepSummary } = process.env;
+  if (output) await appendFile(output, Object.entries(values).map(([key, value]) => key + '=' + value + '\n').join(''));
+  if (stepSummary) await appendFile(stepSummary, summary + '\n');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  let stage = 'setup';
+  let detail = '';
+  let unconfirmedRecorded = false;
   try {
     const id = process.argv[2] ?? '';
     if (!isCourseId(id) || process.argv.length !== 3 || process.env.STUDY_HUB_AUTOMATIC_UPDATES !== 'enabled') throw Error();
@@ -198,13 +284,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     validatePublicSettings(hub);
     if (hub.accountId !== settings.accountId || !process.env.CLOUDFLARE_READ_TOKEN ||
         input.snapshot.appSha !== process.env.GITHUB_SHA) throw Error();
-    let checkpoints: CourseWorkerCheckpoint[] = [];
-    try {
-      const rows: unknown = JSON.parse(await readFile(resolve(input.project, '.local/course-checkpoints.json'), 'utf8'));
-      if (!Array.isArray(rows)) throw Error();
-      checkpoints = rows;
-    }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const checkpoints = await readRecords(resolve(input.project, '.local/course-checkpoints.json'));
+    const unconfirmedRecords = await readRecords(resolve(input.project, '.local/course-unconfirmed.json'));
+    stage = 'release';
     const profile = workerProfile(process.env.STUDY_HUB_STATIC_WORKER_PROFILE);
     const readOptions = { token: process.env.CLOUDFLARE_READ_TOKEN };
     const snapshotVersions = async () => {
@@ -217,16 +299,35 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     };
     const before = await snapshotVersions().catch(() => undefined);
     const selected = await readCourseWorkerTarget(id, settings, readOptions);
-    const checkpoint = checkpoints.find(row => row.courseId === id && row.workerId === selected.workerId && row.versionId === selected.active.versionId);
-    const receipt = await releaseCourseWorker({ ...input, proof, settings, checkpoint,
+    detail = ' active=' + selected.active.versionId;
+    const matches = (row: CourseWorkerCheckpoint) => row.courseId === id && row.workerId === selected.workerId && row.versionId === selected.active.versionId;
+    const checkpoint = checkpoints.find(matches);
+    const unconfirmed = checkpoint ? undefined : unconfirmedRecords.find(matches);
+    const receipt = await releaseCourseWorker({ ...input, proof, settings, checkpoint, unconfirmed,
       profile, token: process.env.CLOUDFLARE_API_TOKEN, readOptions });
     const after = await snapshotVersions().catch(() => undefined);
     await writeReport({ ...receipt, before, after }, resolve(input.reportDir, 'publish-receipt.json'), [input.outputDir], input.project);
-    if (receipt.status !== 'verified' && receipt.status !== 'unchanged') throw Error();
+    if (receipt.status !== 'verified' && receipt.status !== 'unchanged') {
+      const live = unconfirmedLiveCandidate(receipt, selected.workerId, proof);
+      if (live) {
+        await writeReport(live, resolve(input.reportDir, 'unconfirmed.json'), [input.outputDir], input.project);
+        unconfirmedRecorded = true;
+      }
+      stage = receipt.status + (receipt.reason ? ':' + receipt.reason : '');
+      detail = ' previous=' + receipt.previousVersionId + ' candidate=' + (receipt.candidateVersionId ?? 'none') +
+        ' active=' + (receipt.active?.versionId ?? 'unknown');
+      throw Error();
+    }
     await writeReport(receipt.checkpoint, resolve(input.reportDir, 'checkpoint.json'), [input.outputDir], input.project);
-    console.log(JSON.stringify({ status: receipt.status, courseId: id, active: receipt.active, before, after }));
-  } catch {
-    console.error('CI_COURSE_PUBLISH_FAILED_OR_UNCONFIRMED');
+    await reportOutcome({ reason: '' }, 'Course publish: ' + receipt.status + (receipt.adoptedUnconfirmed ? ' (recovered an unconfirmed live version)' : ''));
+    console.log(JSON.stringify({ status: receipt.status, courseId: id, active: receipt.active, adoptedUnconfirmed: receipt.adoptedUnconfirmed ?? false, before, after }));
+  } catch (error) {
+    // Only fixed codes and Worker version IDs are printed; provider messages and paths stay private.
+    const reason = stage === 'release' ? publishFailureCode(error) : stage === 'setup' ? 'setup' : stage;
+    const line = 'CI_COURSE_PUBLISH_FAILED_OR_UNCONFIRMED reason=' + reason + detail;
+    console.error(line);
+    await reportOutcome({ reason: reason.replace(/[^a-z0-9:-]/g, ''), unconfirmed: String(unconfirmedRecorded) }, 'Course publish failed: `' + line + '`')
+      .catch(() => {});
     process.exitCode = 1;
   }
 }

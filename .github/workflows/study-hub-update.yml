@@ -64,6 +64,39 @@ jobs:
       STUDY_HUB_READER_PRIVATE_KEY: ${{ secrets.STUDY_HUB_READER_PRIVATE_KEY }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_READ_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
+  course-alert:
+    needs: [dispatch, course]
+    if: >-
+      always() &&
+      needs.dispatch.result == 'success' &&
+      needs.dispatch.outputs.kind == 'course' &&
+      needs.dispatch.outputs.verify_only != 'true' &&
+      vars.STUDY_HUB_AUTOMATIC_UPDATES == 'enabled' &&
+      (needs.course.result == 'success' || needs.course.result == 'failure')
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24.15.0
+          package-manager-cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          set-safe-directory: false
+          sparse-checkout: tools/ci/course-alert.ts
+          sparse-checkout-cone-mode: false
+      - name: Open, update or close the course publish alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COURSE_ID: ${{ needs.dispatch.outputs.course }}
+          COURSE_RESULT: ${{ needs.course.result }}
+          PUBLISH_REASON: ${{ needs.course.outputs.publish_reason }}
+        run: node tools/ci/course-alert.ts
   verify:
     needs: dispatch
     if: needs.dispatch.outputs.kind == 'legacy' || needs.dispatch.outputs.source_mode == 'legacy-bundle'
