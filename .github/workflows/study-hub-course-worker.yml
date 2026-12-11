@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
-      publish_reason: ${{ steps.publish-course.outputs.reason }}
+      publish_reason: ${{ steps.publish-course.outputs.reason || steps.save-checkpoint.outputs.reason }}
     defaults:
       run:
         shell: bash
@@ -148,6 +148,7 @@ jobs:
           CLOUDFLARE_READ_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
         run: node --import tsx tools/deploy/course-worker-release.ts "$COURSE_ID"
       - name: Record the verified version in GitHub deployment history
+        id: save-checkpoint
         if: ${{ steps.publish-course.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}

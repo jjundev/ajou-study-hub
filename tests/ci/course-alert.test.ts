@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
-import { alertBody, findOpenAlert, planAlert } from '../../tools/ci/course-alert.js';
+import { alertBody, findOpenAlert, planAlert, requestGitHubAlertApi } from '../../tools/ci/course-alert.js';
 
 const issue = (courseId: string, failures: number, extra: object = {}) => ({
   number: 7, state: 'open', user: { login: 'github-actions[bot]' },
@@ -27,10 +27,29 @@ test('trusts only open bot issues for the same course', () => {
   expect(() => findOpenAlert('circuits-2', {})).toThrow();
 });
 
-test('explains the stalled checkpoint case and the pre-publish case', () => {
+test('explains the stalled checkpoint case, checkpoint-save-failed, and the pre-publish case', () => {
   expect(alertBody('circuits-2', 'missing-checkpoint', 2, 'https://example.test/run'))
     .toMatch(/연속 실패: 2회[\s\S]*STUDY_HUB_COURSE_WORKER_BASELINES/);
+  expect(alertBody('circuits-2', 'checkpoint-save-failed', 1, 'https://example.test/run'))
+    .toMatch(/course-checkpoint-<과목>-<시도>[\s\S]*STUDY_HUB_COURSE_WORKER_BASELINES/);
   expect(alertBody('circuits-2', '', 1, 'https://example.test/run')).toContain('`before-publish`');
+});
+
+test('retries transient GitHub API errors in alert requests', async () => {
+  let attempts = 0;
+  const waits: number[] = [];
+  const fetchFn: typeof fetch = async () => {
+    attempts += 1;
+    if (attempts < 3) return new Response('{}', { status: 502 });
+    return new Response(JSON.stringify([{ number: 8 }]), { status: 200 });
+  };
+  const result = await requestGitHubAlertApi('tok', '/issues', 'GET', undefined, {
+    fetchFn,
+    sleepFn: async ms => { waits.push(ms); },
+  });
+  expect(result).toEqual([{ number: 8 }]);
+  expect(attempts).toBe(3);
+  expect(waits).toEqual([1000, 2000]);
 });
 
 test('alert job holds only issue and read permissions and no deployment secrets', async () => {

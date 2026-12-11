@@ -28,6 +28,7 @@
 | 사유 | 의미 |
 |---|---|
 | `missing-checkpoint` | 운영 중인 버전이 검증 기록에도, 미확인 후보 기록에도 없어 게시를 멈춤. 함께 표시된 `active` 버전을 확인한 뒤 확인된 버전을 `STUDY_HUB_COURSE_WORKER_BASELINES`에 등록하거나 검증된 버전으로 되돌림 |
+| `checkpoint-save-failed` | Cloudflare 게시는 완료됐으나 GitHub 배포 기록 저장에 실패함. `course-checkpoint-<과목 ID>-<시도 번호>` 아티팩트에서 확인한 버전을 `STUDY_HUB_COURSE_WORKER_BASELINES`에 등록한 뒤 재실행 |
 | `previous-catalog-mismatch` | 기록은 있으나 공개 카탈로그가 그 기록과 다름 |
 | `outcome-unknown:<단계>` | 업로드·반영·게시 후 확인·되돌리기 중 해당 단계의 결과를 확인하지 못함 |
 | `rolled-back` | 게시 후 확인에 실패해 이전 버전으로 되돌림 |

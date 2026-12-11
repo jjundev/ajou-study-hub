@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 // Opens one issue per course on the first failed publish, keeps a failure count while it stays open,
@@ -39,6 +40,10 @@ function guidance(reason: string): string {
     return '운영 중인 Worker 버전이 검증 기록에 없어 게시를 멈췄습니다. 이전 실행의 `publish-receipt.json`에서 후보·활성 버전을 대조한 뒤, ' +
       '확인된 버전을 `STUDY_HUB_COURSE_WORKER_BASELINES`에 등록하거나 검증된 버전으로 되돌리세요.';
   }
+  if (reason === 'checkpoint-save-failed') {
+    return 'Cloudflare 게시는 완료됐지만 GitHub 배포 기록 저장에 실패했습니다. 실행의 `course-checkpoint-<과목>-<시도>` 아티팩트에서 버전과 해시를 확인해 ' +
+      '`STUDY_HUB_COURSE_WORKER_BASELINES`에 등록한 뒤 재실행하세요.';
+  }
   if (reason.startsWith('outcome-unknown')) {
     return '게시 결과를 확인하지 못했습니다. 후보가 운영 중이면 다음 실행이 그 버전을 자동으로 인식해 이어서 게시합니다. ' +
       '같은 사유가 반복되면 `publish-receipt.json` 아티팩트를 확인하세요.';
@@ -62,15 +67,58 @@ export function alertBody(courseId: string, reason: string, failures: number, ru
   ].join('\n');
 }
 
-async function api(token: string, path: string, method = 'GET', data?: object): Promise<any> {
-  const response = await fetch('https://api.github.com/repos/' + repository + path, {
-    method, body: data ? JSON.stringify(data) : undefined, redirect: 'error', signal: AbortSignal.timeout(15_000),
-    headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
-  });
-  if (!response.ok) throw Error('GitHub API request failed');
-  return response.json();
+const retryDelaysMs = [1000, 2000, 4000] as const;
+const maxRetryAfterMs = 15_000;
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
 }
+
+function retryWaitMs(attempt: number, retryAfter: string | null): number {
+  if (retryAfter && /^\d+$/.test(retryAfter.trim())) {
+    return Math.min(Number(retryAfter.trim()) * 1000, maxRetryAfterMs);
+  }
+  return retryDelaysMs[attempt] ?? retryDelaysMs[retryDelaysMs.length - 1];
+}
+
+export async function requestGitHubAlertApi(
+  token: string,
+  path: string,
+  method = 'GET',
+  data?: object,
+  deps: { fetchFn?: typeof fetch; sleepFn?: (ms: number) => Promise<void> } = {},
+): Promise<any> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const sleepFn = deps.sleepFn ?? (ms => delay(ms));
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+    try {
+      const response = await fetchFn('https://api.github.com/repos/' + repository + path, {
+        method, body: data ? JSON.stringify(data) : undefined, redirect: 'error', signal: AbortSignal.timeout(15_000),
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28' },
+      });
+      if (!response.ok) {
+        if (attempt < retryDelaysMs.length && isRetryableStatus(response.status)) {
+          await sleepFn(retryWaitMs(attempt, response.headers?.get?.('retry-after') ?? null));
+          continue;
+        }
+        throw Error('GitHub API request failed');
+      }
+      return await response.json();
+    } catch (error) {
+      if (error instanceof Error && error.message === 'GitHub API request failed') throw error;
+      if (attempt < retryDelaysMs.length) {
+        await sleepFn(retryDelaysMs[attempt]);
+        continue;
+      }
+      throw Error('GitHub API request failed');
+    }
+  }
+  throw Error('GitHub API request failed');
+}
+
+const api = (token: string, path: string, method = 'GET', data?: object) =>
+  requestGitHubAlertApi(token, path, method, data);
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {

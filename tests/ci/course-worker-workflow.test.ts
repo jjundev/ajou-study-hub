@@ -41,6 +41,7 @@ test('records an unconfirmed live candidate with the GitHub token only and expos
   expect(record).toBeGreaterThan(publish);
   expect(steps[record].if).toContain("steps.publish-course.outputs.unconfirmed == 'true'");
   expect(steps[record].env).toEqual({ GH_TOKEN: '${{ github.token }}' });
-  expect(job.outputs.publish_reason).toBe('${{ steps.publish-course.outputs.reason }}');
+  expect(job.outputs.publish_reason).toBe('${{ steps.publish-course.outputs.reason || steps.save-checkpoint.outputs.reason }}');
+  expect(steps.find((step: any) => step.id === 'save-checkpoint')?.run).toContain('course-worker-checkpoint.ts save');
   expect(workflow.on.workflow_call.outputs.publish_reason.value).toBe('${{ jobs.course.outputs.publish_reason }}');
 });
