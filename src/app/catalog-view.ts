@@ -151,12 +151,22 @@ export function mountCatalog(root: HTMLElement, catalog: Catalog) {
     const row = element('article', undefined, 'log-row');
     const meta = element('div', undefined, 'group-meta');
     meta.append(element('span', course.name, 'course-label'));
-    if (group.date) {
+    const rootFolder = group.sourcePath.split('/')[0];
+    if (group.date && group.kind === 'date') {
       const date = element('time', group.date.slice(5).replace('-', '.') + ' 수업', 'group-date num');
+      date.dateTime = group.date;
+      meta.append(date);
+    } else if (group.date) {
+      const label = rootFolder && rootFolder !== '복습노트'
+        ? `${rootFolder} · ${group.date.slice(5).replace('-', '.')}`
+        : group.date.slice(5).replace('-', '.');
+      const date = element('time', label, 'group-date num');
       date.dateTime = group.date;
       meta.append(date);
     } else if (group.kind === 'experiment' && title !== group.title) {
       meta.append(element('span', group.title.replace(/^실험(?=\d)/, '실험 '), 'group-date'));
+    } else if (group.kind === 'supplement' && rootFolder && rootFolder !== '복습노트') {
+      meta.append(element('span', rootFolder, 'group-date'));
     }
     const body = element('div', undefined, 'group-body');
     body.append(element('h3', title));
@@ -215,9 +225,10 @@ export function mountCatalog(root: HTMLElement, catalog: Catalog) {
       return documents.length || pdfs.length ? [{ ...lesson, documents, pdfs }] : [];
     });
     const direction = state.sort === 'oldest' ? 1 : -1;
-    const rank = { date: 0, experiment: 1, supplement: 2 };
-    result.sort((a, b) => rank[a.group.kind] - rank[b.group.kind] ||
+    const bucket = (group: Group) => (group.date ? 0 : group.kind === 'experiment' ? 1 : 2);
+    result.sort((a, b) => bucket(a.group) - bucket(b.group) ||
       direction * ((a.group.date ?? '').localeCompare(b.group.date ?? '') ||
+        (a.group.date && b.group.date ? (a.group.kind === 'date' ? 0 : 1) - (b.group.kind === 'date' ? 0 : 1) : 0) ||
         (a.group.kind === 'experiment' ? a.group.title.localeCompare(b.group.title, 'ko', { numeric: true }) : 0)) ||
       orderedCourses.indexOf(a.course.id) - orderedCourses.indexOf(b.course.id) || a.group.order - b.group.order);
 

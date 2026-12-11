@@ -66,6 +66,41 @@ function noteDescription(tree: DefaultTreeAdapterMap["document"]): string | unde
   return [...topics].join(" · ") || undefined;
 }
 
+function validDate2026(mmdd: string): string | null {
+  const month = Number(mmdd.slice(0, 2)),
+    day = Number(mmdd.slice(2));
+  const d = new Date(Date.UTC(2026, month - 1, day));
+  if (d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return `2026-${mmdd.slice(0, 2)}-${mmdd.slice(2)}`;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function maxLinkedContentDate(
+  tree: DefaultTreeAdapterMap["document"],
+  contentRoot: string,
+): string | null {
+  const pattern = new RegExp(`(?:^|/)${escapeRegExp(contentRoot.normalize("NFC"))}/(\\d{4})/`);
+  let latest: string | null = null;
+  for (const anchor of elementsByTag(tree, "a")) {
+    const href = anchor.attrs.find((a) => a.name === "href")?.value;
+    if (!href) continue;
+    let decoded = href;
+    try {
+      decoded = decodeURIComponent(href);
+    } catch {
+      continue;
+    }
+    const mmdd = pattern.exec(decoded.normalize("NFC"))?.[1];
+    if (!mmdd) continue;
+    const iso = validDate2026(mmdd);
+    if (iso && (!latest || iso > latest)) latest = iso;
+  }
+  return latest;
+}
+
 export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
   const catalog: Catalog = {
     version: 1,
@@ -82,14 +117,16 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
   const descriptionSources = new Map<Group, string>();
   for (const entry of snapshot.catalogInputs) {
     const config = snapshot.configs.find((c) => c.id === entry.courseId)!;
+    const extraRoot = config.extraContentRoots?.find((r) =>
+      entry.groupPath.startsWith(r.root + "/"),
+    );
+    const name = posix.basename(entry.groupPath);
     let group = catalog.groups.find(
       (g) => g.courseId === entry.courseId && g.sourcePath === entry.groupPath,
     );
     if (!group) {
-      const name = posix.basename(entry.groupPath);
-      const rule = config.groupRules.find((r) =>
-        new RegExp(r.pattern).test(name),
-      )!;
+      const rules = extraRoot ? extraRoot.groupRules : config.groupRules;
+      const rule = rules.find((r) => new RegExp(r.pattern).test(name))!;
       group = {
         id: id("group", entry.courseId, entry.groupPath),
         courseId: entry.courseId,
@@ -140,11 +177,25 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
           candidates.add(topic);
       }
     }
+    if (
+      extraRoot &&
+      group.kind === "supplement" &&
+      !(extraRoot.collectNestedHtmlIn?.includes(name) ?? false)
+    ) {
+      const linkedDate = maxLinkedContentDate(tree, config.contentRoot);
+      if (linkedDate && (!group.date || linkedDate > group.date))
+        group.date = linkedDate;
+    }
+    let title = titleFromTree(tree, basename.replace(/\.html?$/i, ""));
+    const version = /_(v\d+)\.html?$/i.exec(basename)?.[1];
+    if (version && !new RegExp(`\\b${version}\\b`, "i").test(title)) {
+      title = `${title} (${version})`;
+    }
     catalog.documents.push({
       id: id("document", entry.courseId, entry.sourcePath),
       courseId: entry.courseId,
       groupId: group.id,
-      title: titleFromTree(tree, basename.replace(/\.html?$/i, "")),
+      title,
       type,
       sourcePath: entry.sourcePath,
       url: contentUrl(entry.courseId, entry.sourcePath),
@@ -154,18 +205,17 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
   for (const [group, headings] of noteHeadings)
     if (headings.size === 1) group.title = [...headings][0]!;
 
-  const rank: Record<Group["kind"], number> = {
-    date: 0,
-    experiment: 1,
-    supplement: 2,
-  };
+  const bucket = (group: Group) =>
+    group.date ? 0 : group.kind === "experiment" ? 1 : 2;
   catalog.groups.sort(
     (a, b) =>
       snapshot.configs.findIndex((c) => c.id === a.courseId) -
         snapshot.configs.findIndex((c) => c.id === b.courseId) ||
-      rank[a.kind] - rank[b.kind] ||
-      (a.kind === "date"
-        ? b.sourcePath.localeCompare(a.sourcePath)
+      bucket(a) - bucket(b) ||
+      (a.date && b.date
+        ? b.date.localeCompare(a.date) ||
+          (b.kind === "date" ? 0 : 1) - (a.kind === "date" ? 0 : 1) ||
+          a.sourcePath.localeCompare(b.sourcePath, undefined, { numeric: true })
         : a.sourcePath.localeCompare(b.sourcePath, undefined, {
             numeric: true,
           })),

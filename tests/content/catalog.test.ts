@@ -262,3 +262,70 @@ test("classifies all supported filename forms with ordered course rules", async 
     await f.dispose();
   }
 });
+
+test("collects life-science forecast folders, infers chapter end dates, and disambiguates versions", async () => {
+  const f = await createSourceFixture();
+  try {
+    const life = courses.find((c) => c.id === "life-science")!;
+    await f.write("복습노트/1015/정리노트.html", "<title>1015</title><h1>유전체와 CRISPR</h1>");
+    await f.write("복습노트/1117/정리노트.html", "<title>1117</title><h1>신경계와 감각계</h1>");
+    await f.write("복습노트/1119/정리노트.html", "<title>1119</title><h1>호흡계와 순환계</h1>");
+    await f.write(
+      "웹과제예상/12장/복습문제_12장_웹과제예상_v1.html",
+      "<title>생명과학 복습문제 12장 · 연습형</title>",
+    );
+    await f.write(
+      "웹과제예상/12장/복습문제_12장_웹과제예상_v2.html",
+      "<title>생명과학 복습문제 12장 · 연습형</title>",
+    );
+    await f.write(
+      "웹과제예상/12장/문제해설_12장_웹과제예상_v1.html",
+      `<title>생명과학 12장 웹과제 예상 v1 문제해설</title><a href="../../%EB%B3%B5%EC%8A%B5%EB%85%B8%ED%8A%B8/1117/%EC%A0%95%EB%A6%AC%EB%85%B8%ED%8A%B8.html">참고</a>`,
+    );
+    await f.write(
+      "시험예상/1장-6장 v2/시험예상문제_1장-6장.html",
+      `<title>시험 예상문제 1장-6장</title><a href="../../복습노트/1015/정리노트.html">참고</a>`,
+    );
+    await f.write(
+      "시험예상/1장-6장 v2/문제해설_1장-6장_시험예상.html",
+      "<title>생명과학 1장-6장 시험 예상 문제해설</title>",
+    );
+    await f.write(
+      "웹과제예상/커닝페이퍼/12장/cheatsheet_12장.html",
+      `<title>12장 신경계 커닝페이퍼</title><a href="../../../복습노트/1117/정리노트.html">참고</a>`,
+    );
+    await f.write("웹과제예상/커닝페이퍼/.pack/ignored.html", "<title>숨김</title>");
+    await f.track();
+
+    const catalog = await buildCatalog(
+      await inspectSources([life], { roots: { [life.id]: f.root }, explicitUntracked: {} }),
+    );
+    expect(catalog.groups.map((g) => [g.sourcePath, g.date])).toEqual([
+      ["복습노트/1119", "2026-11-19"],
+      ["웹과제예상/12장", "2026-11-17"],
+      ["복습노트/1117", "2026-11-17"],
+      ["시험예상/1장-6장 v2", "2026-10-15"],
+      ["복습노트/1015", "2026-10-15"],
+      ["웹과제예상/커닝페이퍼", null],
+    ]);
+    const byPath = (p: string) => catalog.documents.find((d) => d.sourcePath === p);
+    expect(byPath("웹과제예상/12장/복습문제_12장_웹과제예상_v1.html")).toMatchObject({
+      type: "review",
+      title: "생명과학 복습문제 12장 · 연습형 (v1)",
+    });
+    expect(byPath("웹과제예상/12장/복습문제_12장_웹과제예상_v2.html")).toMatchObject({
+      type: "review",
+      title: "생명과학 복습문제 12장 · 연습형 (v2)",
+    });
+    expect(byPath("웹과제예상/12장/문제해설_12장_웹과제예상_v1.html")).toMatchObject({
+      type: "explanation",
+      title: "생명과학 12장 웹과제 예상 v1 문제해설",
+    });
+    expect(byPath("시험예상/1장-6장 v2/시험예상문제_1장-6장.html")?.type).toBe("review");
+    expect(byPath("시험예상/1장-6장 v2/문제해설_1장-6장_시험예상.html")?.type).toBe("explanation");
+    expect(byPath("웹과제예상/커닝페이퍼/12장/cheatsheet_12장.html")?.type).toBe("other");
+    expect(byPath("웹과제예상/커닝페이퍼/.pack/ignored.html")).toBeUndefined();
+  } finally {
+    await f.dispose();
+  }
+});

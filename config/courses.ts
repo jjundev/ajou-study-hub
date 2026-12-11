@@ -5,8 +5,14 @@ export type GroupRule = {
   title?: string;
 };
 export type TypeRule = { pattern: string; type: MaterialType };
+export type ExtraContentRoot = {
+  root: string;
+  groupRules: GroupRule[];
+  collectNestedHtmlIn?: string[];
+};
 export type CourseConfig = Course & {
   contentRoot: string;
+  extraContentRoots?: ExtraContentRoot[];
   allowedRoots: string[];
   groupRules: GroupRule[];
   typeRules: TypeRule[];
@@ -19,6 +25,10 @@ const additionalRoots: Record<string, string[]> = {
     "보고서/프로젝트/FPGA/quartus/door_lock.qsf",
     ...["display_ctrl", "door_lock", "key_decode", "key_input", "seg_driver", "tick_gen"]
       .map(name => `보고서/프로젝트/FPGA/rtl/${name}.v`),
+  ],
+  "life-science": [
+    "웹과제예상",
+    "시험예상",
   ],
   "circuits-2": [
     "workbook/pdf/ch09-문제.pdf",
@@ -71,6 +81,24 @@ export const courses: CourseConfig[] = [
   repo: repo!,
   semester: "2026-2",
   contentRoot: "복습노트",
+  ...(id === "life-science" ? {
+    extraContentRoots: [
+      {
+        root: "시험예상",
+        groupRules: [
+          { kind: "supplement" as const, pattern: "^\\d+장(?:-\\d+장)?(?:\\s+v\\d+)?$" },
+        ],
+      },
+      {
+        root: "웹과제예상",
+        groupRules: [
+          { kind: "supplement" as const, pattern: "^\\d+장$" },
+          { kind: "supplement" as const, pattern: "^커닝페이퍼$" },
+        ],
+        collectNestedHtmlIn: ["커닝페이퍼"],
+      },
+    ],
+  } : {}),
   ...(id === "logic-lab" ? { omittedLinks: {
     "복습노트/프로젝트/도어락_구두평가.html": ["보고서/프로젝트/제출용/FPGA_설계_결과보고서.pdf"],
   } } : {}),
@@ -84,6 +112,10 @@ export const courses: CourseConfig[] = [
     ...typeRules,
     { pattern: "^도어락_설계설명\\.html$", type: "note" },
     { pattern: "^도어락_구두평가\\.html$", type: "check" },
+  ] : id === "life-science" ? [
+    ...typeRules,
+    { pattern: "^시험예상문제", type: "review" },
+    { pattern: "^문제해설", type: "explanation" },
   ] : typeRules,
   extraFiles: id === "logic-lab" ? logicWorkbookFigures : [],
 }));

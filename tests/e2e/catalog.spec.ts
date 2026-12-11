@@ -174,3 +174,45 @@ test('displays check and comic material type labels for 확인문제 and 학습�
     await expect(page.locator('#material-list a')).toHaveText(label);
   }
 });
+
+test('interleaves dated forecast groups between chapter end dates and labels root badges', async ({ page }) => {
+  const forecastCatalog: Catalog = {
+    version: 1,
+    courses: [{ id: 'life-science', name: '생명과학', repo: 'jjundev/ajou-life-science', semester: '2026-2' }],
+    groups: [
+      { id: 'g-1119', courseId: 'life-science', title: '호흡계와 순환계', sourcePath: '복습노트/1119', kind: 'date', date: '2026-11-19', order: 0 },
+      { id: 'g-ch12', courseId: 'life-science', title: '12장', sourcePath: '웹과제예상/12장', kind: 'supplement', date: '2026-11-17', order: 1 },
+      { id: 'g-1117', courseId: 'life-science', title: '신경계와 감각계', sourcePath: '복습노트/1117', kind: 'date', date: '2026-11-17', order: 2 },
+      { id: 'g-cheat', courseId: 'life-science', title: '커닝페이퍼', sourcePath: '웹과제예상/커닝페이퍼', kind: 'supplement', date: null, order: 3 },
+    ],
+    documents: [
+      { id: 'd-1119', courseId: 'life-science', groupId: 'g-1119', title: '정리노트 1119', type: 'note', sourcePath: '복습노트/1119/정리노트.html', url: '/content/life-science/1119.html', listed: true },
+      { id: 'd-ch12', courseId: 'life-science', groupId: 'g-ch12', title: '생명과학 복습문제 12장 · 연습형 (v1)', type: 'review', sourcePath: '웹과제예상/12장/복습문제_12장_웹과제예상_v1.html', url: '/content/life-science/ch12.html', listed: true },
+      { id: 'd-1117', courseId: 'life-science', groupId: 'g-1117', title: '정리노트 1117', type: 'note', sourcePath: '복습노트/1117/정리노트.html', url: '/content/life-science/1117.html', listed: true },
+      { id: 'd-cheat', courseId: 'life-science', groupId: 'g-cheat', title: '12장 커닝페이퍼', type: 'other', sourcePath: '웹과제예상/커닝페이퍼/12장/cheatsheet_12장.html', url: '/content/life-science/cheat.html', listed: true },
+    ],
+  };
+  await page.route('**/catalog.json', route => route.fulfill({ json: forecastCatalog }));
+  await page.goto('/');
+
+  await expect(page.locator('#material-list article h3')).toHaveText([
+    '호흡계와 순환계',
+    '12장',
+    '신경계와 감각계',
+    '커닝페이퍼',
+  ]);
+  await expect(page.locator('#material-list article .group-date')).toHaveText([
+    '11.19 수업',
+    '웹과제예상 · 11.17',
+    '11.17 수업',
+    '웹과제예상',
+  ]);
+
+  await page.locator('#sort-order').selectOption('oldest');
+  await expect(page.locator('#material-list article h3')).toHaveText([
+    '신경계와 감각계',
+    '12장',
+    '호흡계와 순환계',
+    '커닝페이퍼',
+  ]);
+});

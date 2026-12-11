@@ -102,21 +102,36 @@ export async function inspectSources(
       trackedPaths,
       explicitUntracked,
     });
+    const contentRoots = [
+      { root: config.contentRoot, groupRules: config.groupRules, collectNestedHtmlIn: undefined },
+      ...(config.extraContentRoots ?? []),
+    ];
     for (const p of selected) {
+      const rootConfig = contentRoots.find((r) => p.startsWith(r.root + "/"));
+      if (!rootConfig) continue;
       const parts = p.split("/");
-      const content = config.contentRoot.split("/");
-      if (!p.startsWith(config.contentRoot + "/")) continue;
+      const content = rootConfig.root.split("/");
       const group = parts[content.length]!;
       const filename = parts.at(-1)!;
       const depth = parts.length - content.length;
       const inLesson = depth === 2;
+      const inNestedHtml =
+        depth === 3 &&
+        (rootConfig.collectNestedHtmlIn?.includes(group) ?? false) &&
+        /\.html?$/i.test(filename);
       const inPack = depth === 3 && parts.at(-2) === ".pack";
       const packKind = (inLesson || inPack) && /^복습문제_.+-(문제|답안)\.pdf$/i.exec(filename)?.[1];
       const examKind = inLesson && /^실험\d+_기출(문제|풀이)\.pdf$/i.exec(filename)?.[1];
-      if (!(inLesson && /\.html?$/i.test(filename)) && !packKind && !examKind) continue;
-      if ([...content, group, filename].some(s => s.startsWith(".") || /^backup[-_]/i.test(s)) ||
+      if (!(inLesson && /\.html?$/i.test(filename)) && !inNestedHtml && !packKind && !examKind) continue;
+      const checkedSegments = [
+        ...content,
+        group,
+        ...(inNestedHtml ? [parts[content.length + 1]!] : []),
+        filename,
+      ];
+      if (checkedSegments.some(s => s.startsWith(".") || /^backup[-_]/i.test(s)) ||
           /제작/.test(filename)) continue;
-      const rule = config.groupRules.find((r) =>
+      const rule = rootConfig.groupRules.find((r) =>
         new RegExp(r.pattern).test(group),
       );
       if (!rule) continue;
@@ -129,7 +144,7 @@ export async function inspectSources(
       }
       catalogInputs.push({
         courseId: config.id,
-        groupPath: config.contentRoot + "/" + group,
+        groupPath: rootConfig.root + "/" + group,
         sourcePath: p,
         ...(packKind || examKind ? {
           download: (packKind || examKind) === "문제" ? "reviewPdfs" : "answerPdfs",
