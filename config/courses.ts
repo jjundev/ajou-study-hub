@@ -3,6 +3,7 @@ export type GroupRule = {
   kind: Group["kind"];
   pattern: string;
   title?: string;
+  dateFromFolder?: boolean;
 };
 export type TypeRule = { pattern: string; type: MaterialType };
 export type ExtraContentRoot = {
@@ -29,6 +30,7 @@ const additionalRoots: Record<string, string[]> = {
   "life-science": [
     "웹과제예상",
     "시험예상",
+    "약점노트",
   ],
   "circuits-2": [
     "workbook/pdf/ch09-문제.pdf",
@@ -96,6 +98,12 @@ export const courses: CourseConfig[] = [
           { kind: "supplement" as const, pattern: "^커닝페이퍼$" },
         ],
         collectNestedHtmlIn: ["커닝페이퍼"],
+      },
+      {
+        root: "약점노트",
+        groupRules: [
+          { kind: "supplement" as const, pattern: "^\\d{4}$", dateFromFolder: true },
+        ],
       },
     ],
   } : {}),

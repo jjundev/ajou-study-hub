@@ -216,3 +216,37 @@ test('interleaves dated forecast groups between chapter end dates and labels roo
     '커닝페이퍼',
   ]);
 });
+
+test('renders weakness note groups with root badges, search filter, and no lesson-copy collision', async ({ page }) => {
+  const weaknessCatalog: Catalog = {
+    version: 1,
+    courses: [{ id: 'life-science', name: '생명과학', repo: 'jjundev/ajou-life-science', semester: '2026-2' }],
+    groups: [
+      { id: 'g-w1214', courseId: 'life-science', title: '1214 맞춤 약점노트 — 7장–18장 시험 복기', description: '최우선 약점 2가지 · 혈압과 유속 구분', sourcePath: '약점노트/1214', kind: 'supplement', date: '2026-12-14', order: 0 },
+      { id: 'g-w1112', courseId: 'life-science', title: '1112 맞춤 약점노트 — 시냅스 기준', description: '전뉴런 방출 · 후뉴런 수용체', sourcePath: '약점노트/1112', kind: 'supplement', date: '2026-11-12', order: 1 },
+      { id: 'g-1112', courseId: 'life-science', title: '원래 제목', sourcePath: '복습노트/1112', kind: 'date', date: '2026-11-12', order: 2 },
+    ],
+    documents: [
+      { id: 'd-w1214-note', courseId: 'life-science', groupId: 'g-w1214', title: '생명과학 정리노트 1214 (v1)', type: 'note', sourcePath: '약점노트/1214/정리노트_1214_Weakness_Exam7_18_v1.html', url: '/content/life-science/w1214-note.html', listed: true },
+      { id: 'd-w1214-review', courseId: 'life-science', groupId: 'g-w1214', title: '생명과학 복습문제 1214 (v1)', type: 'review', sourcePath: '약점노트/1214/복습문제_1214_Weakness_Exam7_18_v1.html', url: '/content/life-science/w1214-review.html', listed: true },
+      { id: 'd-w1112-note', courseId: 'life-science', groupId: 'g-w1112', title: '생명과학 정리노트 1112', type: 'note', sourcePath: '약점노트/1112/정리노트_1112_Weakness.html', url: '/content/life-science/w1112-note.html', listed: true },
+      { id: 'd-1112-note', courseId: 'life-science', groupId: 'g-1112', title: '생명과학 정리노트 1112', type: 'note', sourcePath: '복습노트/1112/정리노트_1112.html', url: '/content/life-science/1112-note.html', listed: true },
+    ],
+  };
+  await page.route('**/catalog.json', route => route.fulfill({ json: weaknessCatalog }));
+  await page.goto('/');
+
+  await expect(page.locator('#material-list article h3')).toHaveText([
+    '1214 맞춤 약점노트 — 7장–18장 시험 복기',
+    '1112 맞춤 약점노트 — 시냅스 기준',
+    '뉴런과 시냅스',
+  ]);
+  await expect(page.locator('#material-list article .group-date')).toHaveText([
+    '약점노트 · 12.14',
+    '약점노트 · 11.12',
+    '11.12 수업',
+  ]);
+
+  await page.getByRole('searchbox', { name: '자료 검색' }).fill('약점노트');
+  await expect(page.locator('#material-list article')).toHaveCount(2);
+});

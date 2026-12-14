@@ -136,7 +136,7 @@ export async function inspectSources(
       );
       if (!rule) continue;
       if (examKind && (rule.kind !== "experiment" || !filename.startsWith(group + "_"))) continue;
-      if (rule.kind === "date") {
+      if (rule.kind === "date" || rule.dateFromFolder) {
         const month = Number(group.slice(0, 2)),
           day = Number(group.slice(2));
         const d = new Date(Date.UTC(2026, month - 1, day));

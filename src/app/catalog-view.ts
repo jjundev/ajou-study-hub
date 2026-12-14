@@ -37,8 +37,11 @@ function makeLessons(catalog: Catalog, courses: Map<string, Course>): Lesson[] {
   function getLesson(group: Group) {
     let lesson = lessons.get(group.id);
     if (!lesson) {
-      const folder = group.sourcePath.split('/').at(-1);
-      const copy = curated[group.courseId + '/' + folder];
+      const parts = group.sourcePath.split('/');
+      const rootFolder = parts[0];
+      const folder = parts.at(-1);
+      const copy = curated[group.courseId + '/' + group.sourcePath]
+        ?? (rootFolder === '복습노트' ? curated[group.courseId + '/' + folder] : undefined);
       lesson = {
         group, course: courses.get(group.courseId)!, title: copy?.title ?? group.title,
         description: copy?.description ?? group.description, documents: [],

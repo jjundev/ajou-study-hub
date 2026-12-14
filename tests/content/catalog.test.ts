@@ -329,3 +329,56 @@ test("collects life-science forecast folders, infers chapter end dates, and disa
     await f.dispose();
   }
 });
+
+test("collects life-science weakness note folders with folder dates, titles, descriptions, and skips invalid dates", async () => {
+  const f = await createSourceFixture();
+  try {
+    const life = courses.find((c) => c.id === "life-science")!;
+    await f.write("복습노트/1201/정리노트.html", "<title>1201</title><h1>동물의 영양과 소화</h1>");
+    await f.write(
+      "약점노트/1201/정리노트_1201_Weakness_1201_v1.html",
+      `<title>생명과학 정리노트 1201</title><main><h1>1201 맞춤 약점노트 — 소화 효소 다시 연결하기</h1><h2>1. 입과 위의 소화</h2><h2>2. 이자액의 중화</h2><a href="../../복습노트/1201/정리노트.html">원본</a></main>`,
+    );
+    await f.write(
+      "약점노트/1201/복습문제_1201_Weakness_1201_v1.html",
+      "<title>생명과학 복습문제 1201</title>",
+    );
+    await f.write(
+      "약점노트/1201/문제설명_1201_Weakness_1201_v1.html",
+      "<title>생명과학 문제설명 1201</title>",
+    );
+    await f.write(
+      "약점노트/1214/정리노트_1214_Weakness_Exam7_18_v1.html",
+      "<title>생명과학 정리노트 1214</title><main><h1>1214 맞춤 약점노트 — 7장–18장 시험 복기</h1><h2>1. 최우선 약점 2가지</h2><h2>2. 혈압과 유속 구분</h2></main>",
+    );
+    await f.write(
+      "약점노트/1214/복습문제_1214_Weakness_Exam7_18_v1.html",
+      "<title>생명과학 복습문제 1214</title>",
+    );
+    await f.write("약점노트/1214/.pack/ignored.html", "<title>숨김</title>");
+    await f.write("약점노트/1399/정리노트_1399.html", "<title>잘못된 날짜</title>");
+    await f.track();
+
+    const catalog = await buildCatalog(
+      await inspectSources([life], { roots: { [life.id]: f.root }, explicitUntracked: {} }),
+    );
+    expect(catalog.groups.map((g) => [g.sourcePath, g.kind, g.date])).toEqual([
+      ["약점노트/1214", "supplement", "2026-12-14"],
+      ["약점노트/1201", "supplement", "2026-12-01"],
+      ["복습노트/1201", "date", "2026-12-01"],
+    ]);
+    const w1214 = catalog.groups.find((g) => g.sourcePath === "약점노트/1214");
+    expect(w1214).toMatchObject({
+      title: "1214 맞춤 약점노트 — 7장–18장 시험 복기",
+      description: "최우선 약점 2가지 · 혈압과 유속 구분",
+    });
+    const byPath = (p: string) => catalog.documents.find((d) => d.sourcePath === p);
+    expect(byPath("약점노트/1201/정리노트_1201_Weakness_1201_v1.html")?.type).toBe("note");
+    expect(byPath("약점노트/1201/복습문제_1201_Weakness_1201_v1.html")?.type).toBe("review");
+    expect(byPath("약점노트/1201/문제설명_1201_Weakness_1201_v1.html")?.type).toBe("explanation");
+    expect(byPath("약점노트/1214/.pack/ignored.html")).toBeUndefined();
+    expect(byPath("약점노트/1399/정리노트_1399.html")).toBeUndefined();
+  } finally {
+    await f.dispose();
+  }
+});

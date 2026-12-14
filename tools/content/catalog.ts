@@ -121,26 +121,24 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
       entry.groupPath.startsWith(r.root + "/"),
     );
     const name = posix.basename(entry.groupPath);
+    const rules = extraRoot ? extraRoot.groupRules : config.groupRules;
+    const rule = rules.find((r) => new RegExp(r.pattern).test(name))!;
+    const hasFolderDate = rule.kind === "date" || Boolean(rule.dateFromFolder);
     let group = catalog.groups.find(
       (g) => g.courseId === entry.courseId && g.sourcePath === entry.groupPath,
     );
     if (!group) {
-      const rules = extraRoot ? extraRoot.groupRules : config.groupRules;
-      const rule = rules.find((r) => new RegExp(r.pattern).test(name))!;
       group = {
         id: id("group", entry.courseId, entry.groupPath),
         courseId: entry.courseId,
         title: rule.title ?? name,
         sourcePath: entry.groupPath,
         kind: rule.kind,
-        date:
-          rule.kind === "date"
-            ? `2026-${name.slice(0, 2)}-${name.slice(2)}`
-            : null,
+        date: hasFolderDate ? validDate2026(name) : null,
         order: 0,
       };
       catalog.groups.push(group);
-      if (rule.kind === "date" && rule.title === undefined)
+      if (hasFolderDate && rule.title === undefined)
         noteHeadings.set(group, new Set());
     }
     if (entry.download) {
@@ -154,7 +152,7 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
     const tree = parse(
       new TextDecoder().decode(await snapshot.readFile(entry.courseId, entry.sourcePath)),
     );
-    if (type === "note" && group.kind === "date") {
+    if (type === "note" && hasFolderDate) {
       const source = descriptionSources.get(group);
       const path = entry.sourcePath.normalize("NFC");
       if (source === undefined || path < source) {
@@ -180,6 +178,7 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
     if (
       extraRoot &&
       group.kind === "supplement" &&
+      !rule.dateFromFolder &&
       !(extraRoot.collectNestedHtmlIn?.includes(name) ?? false)
     ) {
       const linkedDate = maxLinkedContentDate(tree, config.contentRoot);
