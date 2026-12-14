@@ -33,6 +33,35 @@ test("lists numbered logic lab experiments and excludes draft folders", async ()
   }
 });
 
+test("lists ml-basics midterm and final review folders as supplements", async () => {
+  const f = await createSourceFixture();
+  try {
+    for (const path of [
+      "중간고사복습/정리노트_중간고사복습.html",
+      "중간고사복습/개념정리노트_중간고사복습.html",
+      "중간고사복습/문제해설v2_중간고사복습.html",
+      "중간고사복습/복습문제v2_중간고사복습-문제.pdf",
+      "기말고사복습/정리노트_기말고사복습.html",
+      "학기말복습/정리노트.html",
+    ]) await f.write("복습노트/" + path, "");
+    await f.track();
+    const ml = courses.find(course => course.id === "ml-basics")!;
+    const catalog = await buildCatalog(await inspectSources([ml], { roots: {[ml.id]: f.root}, explicitUntracked: {} }));
+    expect(catalog.groups.map(group => [group.title, group.kind]).sort())
+      .toEqual([["기말고사복습", "supplement"], ["중간고사복습", "supplement"]]);
+    const midterm = catalog.groups.find(group => group.title === "중간고사복습")!;
+    expect(midterm.reviewPdfs).toEqual(["복습노트/중간고사복습/복습문제v2_중간고사복습-문제.pdf"]);
+    expect(catalog.documents.filter(doc => doc.groupId === midterm.id)
+      .map(doc => doc.type).sort()).toEqual(["explanation", "note", "note"]);
+
+    const other = courses.find(course => course.id === "life-science")!;
+    const otherCatalog = await buildCatalog(await inspectSources([other], { roots: {[other.id]: f.root}, explicitUntracked: {} }));
+    expect(otherCatalog.groups).toEqual([]);
+  } finally {
+    await f.dispose();
+  }
+});
+
 test("lists_only_tracked_entry_html and classifies_types", async () => {
   const f = await createSourceFixture();
   try {

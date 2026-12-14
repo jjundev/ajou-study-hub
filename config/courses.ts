@@ -115,7 +115,9 @@ export const courses: CourseConfig[] = [
     ? [...groupRules.map(rule => rule.kind === "experiment"
       ? { ...rule, pattern: "^실험(?:0[1-9]|[1-9][0-9])$" }
       : rule), { kind: "supplement", pattern: "^프로젝트$" }]
-    : groupRules,
+    : id === "ml-basics"
+      ? [...groupRules, { kind: "supplement", pattern: "^(?:중간|기말)고사복습$" }]
+      : groupRules,
   typeRules: id === "logic-lab" ? [
     ...typeRules,
     { pattern: "^도어락_설계설명\\.html$", type: "note" },
@@ -123,6 +125,10 @@ export const courses: CourseConfig[] = [
   ] : id === "life-science" ? [
     ...typeRules,
     { pattern: "^시험예상문제", type: "review" },
+    { pattern: "^문제해설", type: "explanation" },
+  ] : id === "ml-basics" ? [
+    ...typeRules,
+    { pattern: "^개념정리노트", type: "note" },
     { pattern: "^문제해설", type: "explanation" },
   ] : typeRules,
   extraFiles: id === "logic-lab" ? logicWorkbookFigures : [],
