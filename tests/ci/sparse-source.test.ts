@@ -18,6 +18,7 @@ test('extra files cannot independently authorize an outside root',()=>{
 });
 test.each([
  ['circuits-2', [
+   '/기말고사대비',
    '/workbook/pdf/ch11-문제.pdf', '/workbook/pdf/ch12-문제.pdf', '/workbook/pdf/ch13-문제.pdf',
    '/.claude/skills/ec2-problem-explain/assets/vendor/pretendard',
    '/.claude/skills/ec2-problem-explain/assets/vendor/katex',

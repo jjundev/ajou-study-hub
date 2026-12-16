@@ -10,6 +10,9 @@ export type ExtraContentRoot = {
   root: string;
   groupRules: GroupRule[];
   collectNestedHtmlIn?: string[];
+  collectRootHtml?: boolean;
+  rootGroupTitle?: string;
+  defaultDate?: string;
 };
 export type CourseConfig = Course & {
   contentRoot: string;
@@ -33,6 +36,7 @@ const additionalRoots: Record<string, string[]> = {
     "약점노트",
   ],
   "circuits-2": [
+    "기말고사대비",
     "workbook/pdf/ch09-문제.pdf",
     "workbook/pdf/ch10-문제.pdf",
     "workbook/pdf/ch11-문제.pdf",
@@ -106,6 +110,18 @@ export const courses: CourseConfig[] = [
         ],
       },
     ],
+  } : id === "circuits-2" ? {
+    extraContentRoots: [
+      {
+        root: "기말고사대비",
+        collectRootHtml: true,
+        rootGroupTitle: "기말고사대비 · 파이널 정리노트",
+        defaultDate: "2026-12-16",
+        groupRules: [
+          { kind: "supplement" as const, pattern: "^v\\d+$" },
+        ],
+      },
+    ],
   } : {}),
   ...(id === "logic-lab" ? { omittedLinks: {
     "복습노트/프로젝트/도어락_구두평가.html": ["보고서/프로젝트/제출용/FPGA_설계_결과보고서.pdf"],
@@ -125,6 +141,10 @@ export const courses: CourseConfig[] = [
   ] : id === "life-science" ? [
     ...typeRules,
     { pattern: "^시험예상문제", type: "review" },
+    { pattern: "^문제해설", type: "explanation" },
+  ] : id === "circuits-2" ? [
+    ...typeRules,
+    { pattern: "^파이널정리노트", type: "note" },
     { pattern: "^문제해설", type: "explanation" },
   ] : id === "ml-basics" ? [
     ...typeRules,

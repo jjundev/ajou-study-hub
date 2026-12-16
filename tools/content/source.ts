@@ -103,7 +103,7 @@ export async function inspectSources(
       explicitUntracked,
     });
     const contentRoots = [
-      { root: config.contentRoot, groupRules: config.groupRules, collectNestedHtmlIn: undefined },
+      { root: config.contentRoot, groupRules: config.groupRules, collectNestedHtmlIn: undefined, collectRootHtml: false },
       ...(config.extraContentRoots ?? []),
     ];
     for (const p of selected) {
@@ -114,23 +114,37 @@ export async function inspectSources(
       const group = parts[content.length]!;
       const filename = parts.at(-1)!;
       const depth = parts.length - content.length;
+      const inRootHtml =
+        depth === 1 &&
+        Boolean(rootConfig.collectRootHtml) &&
+        /\.html?$/i.test(filename);
       const inLesson = depth === 2;
       const inNestedHtml =
         depth === 3 &&
         (rootConfig.collectNestedHtmlIn?.includes(group) ?? false) &&
         /\.html?$/i.test(filename);
       const inPack = depth === 3 && parts.at(-2) === ".pack";
-      const packKind = (inLesson || inPack) && /^(?:복습문제|예상문제)(?:v\d+)?_.+-(문제|답안)(?:-(?:한국어|영어|English))?\.pdf$/i.exec(filename)?.[1];
+      const packKind = (inLesson || inPack) && /^(?:복습문제|예상문제|기말고사대비|중간고사대비)(?:v\d+)?_.+-(문제|답안)(?:-(?:한국어|영어|English))?\.pdf$/i.exec(filename)?.[1];
       const examKind = inLesson && /^실험\d+_기출(문제|풀이)\.pdf$/i.exec(filename)?.[1];
-      if (!(inLesson && /\.html?$/i.test(filename)) && !inNestedHtml && !packKind && !examKind) continue;
-      const checkedSegments = [
-        ...content,
-        group,
-        ...(inNestedHtml ? [parts[content.length + 1]!] : []),
-        filename,
-      ];
+      if (!inRootHtml && !(inLesson && /\.html?$/i.test(filename)) && !inNestedHtml && !packKind && !examKind) continue;
+      const checkedSegments = inRootHtml
+        ? [...content, filename]
+        : [
+            ...content,
+            group,
+            ...(inNestedHtml ? [parts[content.length + 1]!] : []),
+            filename,
+          ];
       if (checkedSegments.some(s => s.startsWith(".") || /^backup[-_]/i.test(s)) ||
           /제작/.test(filename)) continue;
+      if (inRootHtml) {
+        catalogInputs.push({
+          courseId: config.id,
+          groupPath: rootConfig.root,
+          sourcePath: p,
+        });
+        continue;
+      }
       const rule = rootConfig.groupRules.find((r) =>
         new RegExp(r.pattern).test(group),
       );

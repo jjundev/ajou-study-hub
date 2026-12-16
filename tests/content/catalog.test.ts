@@ -423,3 +423,56 @@ test("collects life-science weakness note folders with folder dates, titles, des
     await f.dispose();
   }
 });
+
+test("collects circuits-2 final exam prep root note and v1-v3 mock exams at the top", async () => {
+  const f = await createSourceFixture();
+  try {
+    const circuits = courses.find((c) => c.id === "circuits-2")!;
+    await f.write("복습노트/1209/정리노트.html", "<title>1209 정리</title><h1>종강 필터 정리</h1>");
+    await f.write(
+      "기말고사대비/파이널정리노트.html",
+      `<title>전자회로2 기말 파이널 정리노트</title><a href="v1/기말고사대비_v1-문제.pdf">v1</a>`,
+    );
+    await f.write("기말고사대비/.final-note-src/fragments/s00.html", "<title>숨김</title>");
+    await f.write("기말고사대비/README.md", "# 안내");
+    await f.write("기말고사대비/v1/기말고사대비_v1-문제.pdf", "%PDF-1.4 v1");
+    await f.write("기말고사대비/v1/문제해설_기말고사대비_v1.html", "<title>기말고사대비 v1 해설</title>");
+    await f.write("기말고사대비/v2/기말고사대비_v2-문제.pdf", "%PDF-1.4 v2");
+    await f.write("기말고사대비/v2/문제해설_기말고사대비_v2.html", "<title>기말고사대비 v2 해설</title>");
+    await f.write("기말고사대비/v3/기말고사대비_v3-문제.pdf", "%PDF-1.4 v3");
+    await f.write("기말고사대비/v3/문제해설_기말고사대비_v3.html", "<title>기말고사대비 v3 해설</title>");
+    await f.write("기말고사대비/v1/.assets/figures/fig-Q1.svg", "<svg/>");
+    await f.track();
+
+    const catalog = await buildCatalog(
+      await inspectSources([circuits], { roots: { [circuits.id]: f.root }, explicitUntracked: {} }),
+    );
+    expect(catalog.groups.map((g) => [g.sourcePath, g.kind, g.date])).toEqual([
+      ["기말고사대비", "supplement", "2026-12-16"],
+      ["기말고사대비/v1", "supplement", "2026-12-16"],
+      ["기말고사대비/v2", "supplement", "2026-12-16"],
+      ["기말고사대비/v3", "supplement", "2026-12-16"],
+      ["복습노트/1209", "date", "2026-12-09"],
+    ]);
+    expect(catalog.groups.find((g) => g.sourcePath === "기말고사대비")?.title).toBe(
+      "기말고사대비 · 파이널 정리노트",
+    );
+    expect(catalog.groups.find((g) => g.sourcePath === "기말고사대비/v1")?.reviewPdfs).toEqual([
+      "기말고사대비/v1/기말고사대비_v1-문제.pdf",
+    ]);
+    expect(catalog.groups.find((g) => g.sourcePath === "기말고사대비/v2")?.reviewPdfs).toEqual([
+      "기말고사대비/v2/기말고사대비_v2-문제.pdf",
+    ]);
+    expect(catalog.groups.find((g) => g.sourcePath === "기말고사대비/v3")?.reviewPdfs).toEqual([
+      "기말고사대비/v3/기말고사대비_v3-문제.pdf",
+    ]);
+    const byPath = (p: string) => catalog.documents.find((d) => d.sourcePath === p);
+    expect(byPath("기말고사대비/파이널정리노트.html")?.type).toBe("note");
+    expect(byPath("기말고사대비/v1/문제해설_기말고사대비_v1.html")?.type).toBe("explanation");
+    expect(byPath("기말고사대비/v2/문제해설_기말고사대비_v2.html")?.type).toBe("explanation");
+    expect(byPath("기말고사대비/v3/문제해설_기말고사대비_v3.html")?.type).toBe("explanation");
+    expect(byPath("기말고사대비/.final-note-src/fragments/s00.html")).toBeUndefined();
+  } finally {
+    await f.dispose();
+  }
+});

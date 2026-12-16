@@ -117,12 +117,15 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
   const descriptionSources = new Map<Group, string>();
   for (const entry of snapshot.catalogInputs) {
     const config = snapshot.configs.find((c) => c.id === entry.courseId)!;
-    const extraRoot = config.extraContentRoots?.find((r) =>
-      entry.groupPath.startsWith(r.root + "/"),
+    const extraRoot = config.extraContentRoots?.find(
+      (r) => entry.groupPath === r.root || entry.groupPath.startsWith(r.root + "/"),
     );
+    const isRootGroup = Boolean(extraRoot && entry.groupPath === extraRoot.root);
     const name = posix.basename(entry.groupPath);
     const rules = extraRoot ? extraRoot.groupRules : config.groupRules;
-    const rule = rules.find((r) => new RegExp(r.pattern).test(name))!;
+    const rule = isRootGroup
+      ? { kind: "supplement" as const, title: extraRoot!.rootGroupTitle, dateFromFolder: false }
+      : rules.find((r) => new RegExp(r.pattern).test(name))!;
     const hasFolderDate = rule.kind === "date" || Boolean(rule.dateFromFolder);
     let group = catalog.groups.find(
       (g) => g.courseId === entry.courseId && g.sourcePath === entry.groupPath,
@@ -134,7 +137,7 @@ export async function buildCatalog(snapshot: SourceSnapshot): Promise<Catalog> {
         title: rule.title ?? name,
         sourcePath: entry.groupPath,
         kind: rule.kind,
-        date: hasFolderDate ? validDate2026(name) : null,
+        date: hasFolderDate ? validDate2026(name) : (extraRoot?.defaultDate ?? null),
         order: 0,
       };
       catalog.groups.push(group);
