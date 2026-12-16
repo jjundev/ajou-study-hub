@@ -129,6 +129,7 @@ export const courses: CourseConfig[] = [
   ] : id === "ml-basics" ? [
     ...typeRules,
     { pattern: "^개념정리노트", type: "note" },
+    { pattern: "^예상문제", type: "review" },
     { pattern: "^문제해설", type: "explanation" },
   ] : typeRules,
   extraFiles: id === "logic-lab" ? logicWorkbookFigures : [],

@@ -186,7 +186,9 @@ export function mountCatalog(root: HTMLElement, catalog: Catalog) {
       for (const { path, label } of pdfs) {
         const filename = path.split('/').at(-1)!.normalize('NFC');
         const hasMultiple = pdfs.filter(pdf => pdf.label === label).length > 1;
-        const text = hasMultiple ? `${label} · ${filename.replace(/(?:-문제|-답안)?\.pdf$/i, '')}` : label;
+        const text = hasMultiple
+          ? `${label} · ${filename.replace(/\.pdf$/i, '').replace(/(?:-문제|-답안)(?=(?:-(?:한국어|영어|English))?$)/i, '')}`
+          : label;
         const link = element('a', undefined, 'material-link');
         link.href = contentUrl(course.id, path);
         link.download = filename;
