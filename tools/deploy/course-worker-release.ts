@@ -29,6 +29,7 @@ export type CourseWorkerReceipt = {
   /** Set when the previous active version came from an unconfirmed candidate record instead of a verified checkpoint. */
   adoptedUnconfirmed?: true;
   reason?: UnknownOutcomeReason;
+  probeFailure?: string;
 };
 
 /** Fixed, log-safe failure codes for errors thrown before a receipt exists. */
@@ -76,23 +77,37 @@ async function probePreviousCatalog(courseId: CourseId, checkpoint: CourseWorker
   });
 }
 
-export async function probeCourseFiles(origin: string, courseId: CourseId, catalog: Catalog, outputs: BuildReport['outputs'], request?: typeof fetch): Promise<boolean> {
+export async function probeCourseFiles(origin: string, courseId: CourseId, catalog: Catalog, outputs: BuildReport['outputs'], request?: typeof fetch, onFailure?: (reason: string) => void): Promise<boolean> {
   const probe = anonymousProbe(origin, { fetch: request });
   try {
     const matches = await probe('/catalog.json', async response => {
       if (!response.ok) {
-        if (response.status < 500 && ![408, 429].includes(response.status)) return false;
+        if (response.status < 500 && ![408, 429].includes(response.status)) {
+          onFailure?.(`catalog-http-${response.status}`);
+          return false;
+        }
         throw Error('Public catalog unavailable');
       }
       const value: unknown = await response.json().catch(() => undefined);
-      return isCatalog(value) && isDeepStrictEqual(catalogSlice(value, courseId), catalogSlice(catalog, courseId));
+      if (!isCatalog(value)) {
+        onFailure?.('catalog-invalid');
+        return false;
+      }
+      if (!isDeepStrictEqual(catalogSlice(value, courseId), catalogSlice(catalog, courseId))) {
+        onFailure?.('catalog-mismatch');
+        return false;
+      }
+      return true;
     });
     if (!matches) return false;
     await verifyPublicFiles(probe, outputs.filter(row => row.path.startsWith('content/' + courseId + '/'))
       .map(row => ({ row, path: encodedPath(row.path) })));
     return true;
   } catch (error) {
-    if (error instanceof PublicProbeError && error.definitive) return false;
+    if (error instanceof PublicProbeError && error.definitive) {
+      onFailure?.(`file-probe:${error.message}`);
+      return false;
+    }
     throw error;
   }
 }
@@ -101,7 +116,7 @@ export async function probeCourseFiles(origin: string, courseId: CourseId, catal
  * Retries the public postcheck while a new version propagates. A transient (non-definitive) error is retried
  * like a mismatch; it only surfaces when the final attempt still cannot decide.
  */
-export async function probeUntilConfirmed(check: () => Promise<boolean>, waits: readonly number[] = [0, 1000, 3000, 6000]): Promise<boolean> {
+export async function probeUntilConfirmed(check: () => Promise<boolean>, waits: readonly number[] = [0, 1000, 3000, 6000, 10000, 15000]): Promise<boolean> {
   let failure: { error: unknown } | undefined;
   for (const wait of waits) {
     await delay(wait);
@@ -237,7 +252,8 @@ export async function releaseCourseWorker(input: CourseWorkerReleaseInput): Prom
     async (directory, run) => {
       const isolated = resolve(directory, 'assets');
       await cp(outputDir, isolated, { recursive: true, force: false, errorOnExist: true });
-      return publishCourseVersion({
+      let lastProbeFailure: string | undefined;
+      const receipt = await publishCourseVersion({
         courseId, proof: { sourceSha: proof.sourceSha, bundleHash: proof.bundleHash, catalogHash: proof.catalogHash }, checkpoint, unconfirmed,
         readTarget: () => readCourseWorkerTarget(courseId, settings, input.readOptions),
         checkRouting: () => assertProductionRouting(profile, publicProductionUrl),
@@ -246,10 +262,11 @@ export async function releaseCourseWorker(input: CourseWorkerReleaseInput): Prom
           return uploadedVersion(await run(['versions', 'upload', '--strict']));
         },
         async promote(_target, version) { await run(['versions', 'deploy', version + '@100%', '--yes']); },
-        probe: () => probeUntilConfirmed(() => probeCourseFiles(publicProductionUrl, courseId, catalog, manifest.outputs)),
+        probe: () => probeUntilConfirmed(() => probeCourseFiles(publicProductionUrl, courseId, catalog, manifest.outputs, undefined, reason => { lastProbeFailure = reason; })),
         probePrevious: checkpoint => probePreviousCatalog(courseId, checkpoint),
         async rollback(_target, version) { await run(['rollback', version, '--yes']); },
       });
+      return receipt.status === 'rolled-back' && lastProbeFailure ? { ...receipt, probeFailure: lastProbeFailure } : receipt;
     });
 }
 
