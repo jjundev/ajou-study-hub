@@ -61,8 +61,9 @@ test('serves an independent life science rollout, then independently routes all 
       await addConfig(resolve(stage, id), createCourseWorkerConfig(id, assets), 'course-assets');
     }
     const port = 18800 + info.workerIndex * 10 + generation;
+    const inspectorPort = 19800 + info.workerIndex * 10 + generation;
     const origin = 'http://127.0.0.1:' + port;
-    const child = spawn(process.execPath, [wrangler, 'dev', '--local', '--port', String(port),
+    const child = spawn(process.execPath, [wrangler, 'dev', '--local', '--port', String(port), '--inspector-port', String(inspectorPort),
       ...configs.flatMap(config => ['--config', config]), '--persist-to', resolve(stage, 'state')],
       { cwd: stage, stdio: 'pipe', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
     activeChildren.add(child);

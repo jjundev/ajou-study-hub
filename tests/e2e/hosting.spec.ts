@@ -9,8 +9,9 @@ test.setTimeout(90000);
 test.beforeAll(async ({}, info) => {
   const result = await buildBootstrap(resolve('.generated/bootstrap-tests', randomUUID()));
   const port = 18780 + info.workerIndex;
+  const inspectorPort = 19780 + info.workerIndex;
   origin = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--ip', '127.0.0.1', '--port', String(port), '--assets', result.directory, '--persist-to', resolve('.generated/bootstrap-tests', randomUUID())], {stdio:'pipe', env:{...process.env, WRANGLER_SEND_METRICS:'false'}});
+  server = spawn(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspectorPort), '--assets', result.directory, '--persist-to', resolve('.generated/bootstrap-tests', randomUUID())], {stdio:'pipe', env:{...process.env, WRANGLER_SEND_METRICS:'false'}});
   let logs = ''; server.stdout?.on('data', d=>logs+=d); server.stderr?.on('data', d=>logs+=d);
   await expect.poll(async()=>{ if(server.exitCode!==null) throw Error(logs); try{return (await fetch(origin+'/index.html')).status;}catch{return 0;} },{timeout:60000}).toBe(200);
 });
