@@ -250,3 +250,63 @@ test('renders weakness note groups with root badges, search filter, and no lesso
   await page.getByRole('searchbox', { name: '자료 검색' }).fill('약점노트');
   await expect(page.locator('#material-list article')).toHaveCount(2);
 });
+
+test('renders ml-basics midterm and final review PDF download links with clean localized labels', async ({ page }) => {
+  const examCatalog: Catalog = {
+    version: 1,
+    courses: [{ id: 'ml-basics', name: '기계학습기초', repo: 'jjundev/ajou-ml-basics', semester: '2026-2' }],
+    groups: [
+      {
+        id: 'g-final',
+        courseId: 'ml-basics',
+        title: '기말고사복습',
+        sourcePath: '복습노트/기말고사복습',
+        kind: 'supplement',
+        date: null,
+        order: 0,
+        reviewPdfs: [
+          '복습노트/기말고사복습/예상문제_기말고사복습-문제.pdf',
+          '복습노트/기말고사복습/예상문제_기말고사복습-문제-한국어.pdf',
+        ],
+      },
+      {
+        id: 'g-midterm',
+        courseId: 'ml-basics',
+        title: '중간고사복습',
+        sourcePath: '복습노트/중간고사복습',
+        kind: 'supplement',
+        date: null,
+        order: 1,
+        reviewPdfs: ['복습노트/중간고사복습/복습문제v2_중간고사복습-문제.pdf'],
+      },
+    ],
+    documents: [
+      {
+        id: 'd-final-review',
+        courseId: 'ml-basics',
+        groupId: 'g-final',
+        title: '기말고사 예상문제',
+        type: 'review',
+        sourcePath: '복습노트/기말고사복습/예상문제_기말고사복습.html',
+        url: '/content/ml-basics/final.html',
+        listed: true,
+      },
+    ],
+  };
+  await page.route('**/catalog.json', route => route.fulfill({ json: examCatalog }));
+  await page.goto('/');
+
+  const finalRow = page.locator('article').filter({ has: page.getByRole('heading', { name: '기말고사복습', exact: true }) });
+  const finalPdfs = finalRow.locator('a[download]');
+  await expect(finalPdfs).toHaveText([
+    '복습문제 PDF · 예상문제_기말고사복습',
+    '복습문제 PDF · 예상문제_기말고사복습-한국어',
+  ]);
+  await expect(finalPdfs.nth(0)).toHaveAttribute('download', '예상문제_기말고사복습-문제.pdf');
+  await expect(finalPdfs.nth(1)).toHaveAttribute('download', '예상문제_기말고사복습-문제-한국어.pdf');
+
+  const midtermRow = page.locator('article').filter({ has: page.getByRole('heading', { name: '중간고사복습', exact: true }) });
+  const midtermPdf = midtermRow.locator('a[download]');
+  await expect(midtermPdf).toHaveText('복습문제 PDF');
+  await expect(midtermPdf).toHaveAttribute('download', '복습문제v2_중간고사복습-문제.pdf');
+});

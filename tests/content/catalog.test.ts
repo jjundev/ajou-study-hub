@@ -41,7 +41,11 @@ test("lists ml-basics midterm and final review folders as supplements", async ()
       "중간고사복습/개념정리노트_중간고사복습.html",
       "중간고사복습/문제해설v2_중간고사복습.html",
       "중간고사복습/복습문제v2_중간고사복습-문제.pdf",
-      "기말고사복습/정리노트_기말고사복습.html",
+      "기말고사복습/개념정리노트_기말고사복습.html",
+      "기말고사복습/예상문제_기말고사복습.html",
+      "기말고사복습/문제해설_기말고사복습.html",
+      "기말고사복습/예상문제_기말고사복습-문제.pdf",
+      "기말고사복습/예상문제_기말고사복습-문제-한국어.pdf",
       "학기말복습/정리노트.html",
     ]) await f.write("복습노트/" + path, "");
     await f.track();
@@ -53,6 +57,14 @@ test("lists ml-basics midterm and final review folders as supplements", async ()
     expect(midterm.reviewPdfs).toEqual(["복습노트/중간고사복습/복습문제v2_중간고사복습-문제.pdf"]);
     expect(catalog.documents.filter(doc => doc.groupId === midterm.id)
       .map(doc => doc.type).sort()).toEqual(["explanation", "note", "note"]);
+
+    const finalExam = catalog.groups.find(group => group.title === "기말고사복습")!;
+    expect(finalExam.reviewPdfs?.slice().sort()).toEqual([
+      "복습노트/기말고사복습/예상문제_기말고사복습-문제-한국어.pdf",
+      "복습노트/기말고사복습/예상문제_기말고사복습-문제.pdf",
+    ]);
+    expect(catalog.documents.filter(doc => doc.groupId === finalExam.id)
+      .map(doc => doc.type).sort()).toEqual(["explanation", "note", "review"]);
 
     const other = courses.find(course => course.id === "life-science")!;
     const otherCatalog = await buildCatalog(await inspectSources([other], { roots: {[other.id]: f.root}, explicitUntracked: {} }));

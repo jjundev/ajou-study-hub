@@ -120,7 +120,7 @@ export async function inspectSources(
         (rootConfig.collectNestedHtmlIn?.includes(group) ?? false) &&
         /\.html?$/i.test(filename);
       const inPack = depth === 3 && parts.at(-2) === ".pack";
-      const packKind = (inLesson || inPack) && /^복습문제(?:v\d+)?_.+-(문제|답안)\.pdf$/i.exec(filename)?.[1];
+      const packKind = (inLesson || inPack) && /^(?:복습문제|예상문제)(?:v\d+)?_.+-(문제|답안)(?:-(?:한국어|영어|English))?\.pdf$/i.exec(filename)?.[1];
       const examKind = inLesson && /^실험\d+_기출(문제|풀이)\.pdf$/i.exec(filename)?.[1];
       if (!(inLesson && /\.html?$/i.test(filename)) && !inNestedHtml && !packKind && !examKind) continue;
       const checkedSegments = [
