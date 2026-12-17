@@ -26,6 +26,7 @@ export type CourseConfig = Course & {
 import { logicWorkbookFigures } from "./dynamic-assets.js";
 const additionalRoots: Record<string, string[]> = {
   "logic-lab": [
+    "퀴즈대비/기말퀴즈",
     "보고서/프로젝트/FPGA/quartus/door_lock.qsf",
     ...["display_ctrl", "door_lock", "key_decode", "key_input", "seg_driver", "tick_gen"]
       .map(name => `보고서/프로젝트/FPGA/rtl/${name}.v`),
@@ -87,7 +88,18 @@ export const courses: CourseConfig[] = [
   repo: repo!,
   semester: "2026-2",
   contentRoot: "복습노트",
-  ...(id === "life-science" ? {
+  ...(id === "logic-lab" ? {
+    extraContentRoots: [
+      {
+        root: "퀴즈대비/기말퀴즈",
+        defaultDate: "2026-12-16",
+        groupRules: [
+          { kind: "supplement" as const, pattern: "^파이널정리노트$" },
+          { kind: "supplement" as const, pattern: "^v\\d+$" },
+        ],
+      },
+    ],
+  } : id === "life-science" ? {
     extraContentRoots: [
       {
         root: "시험예상",
@@ -136,8 +148,11 @@ export const courses: CourseConfig[] = [
       : groupRules,
   typeRules: id === "logic-lab" ? [
     ...typeRules,
+    { pattern: "^실험\\d{2}_파이널정리노트\\.html$", type: "note" },
     { pattern: "^도어락_설계설명\\.html$", type: "note" },
     { pattern: "^도어락_구두평가\\.html$", type: "check" },
+    { pattern: "^예상문제", type: "review" },
+    { pattern: "^문제해설", type: "explanation" },
   ] : id === "life-science" ? [
     ...typeRules,
     { pattern: "^시험예상문제", type: "review" },

@@ -17,6 +17,7 @@ test('extra files cannot independently authorize an outside root',()=>{
  expect(()=>sparsePatterns({allowedRoots:['allowed'],extraFiles:['elsewhere/private.pdf']})).toThrow('CI_SPARSE_SELECTION_INVALID');
 });
 test.each([
+ ['logic-lab', ['/퀴즈대비/기말퀴즈']],
  ['circuits-2', [
    '/기말고사대비',
    '/workbook/pdf/ch11-문제.pdf', '/workbook/pdf/ch12-문제.pdf', '/workbook/pdf/ch13-문제.pdf',

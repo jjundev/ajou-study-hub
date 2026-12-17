@@ -476,3 +476,48 @@ test("collects circuits-2 final exam prep root note and v1-v3 mock exams at the 
     await f.dispose();
   }
 });
+
+test("collects logic-lab final quiz summary notes and future vN mock exams at the top", async () => {
+  const f = await createSourceFixture();
+  try {
+    const logicLab = courses.find((c) => c.id === "logic-lab")!;
+    await f.write("복습노트/실험10/실험10_실험설명.html", "<title>실험 10</title>");
+    await f.write(
+      "퀴즈대비/기말퀴즈/파이널정리노트/실험06_파이널정리노트.html",
+      `<title>실험 6 · Latch &amp; Flip-Flop — 기말퀴즈 파이널 정리노트</title>`,
+    );
+    await f.write(
+      "퀴즈대비/기말퀴즈/파이널정리노트/실험10_파이널정리노트.html",
+      `<title>실험 10 · D/A &amp; A/D Converter — 기말퀴즈 파이널 정리노트</title>`,
+    );
+    await f.write("퀴즈대비/기말퀴즈/파이널정리노트/.draft/ignored.html", "<title>숨김</title>");
+    await f.write("퀴즈대비/기말퀴즈/v1/기말퀴즈_v1-문제.pdf", "%PDF-1.4 q1");
+    await f.write("퀴즈대비/기말퀴즈/v1/기말퀴즈_v1-답안.pdf", "%PDF-1.4 a1");
+    await f.write("퀴즈대비/기말퀴즈/v1/문제해설_기말퀴즈_v1.html", "<title>기말퀴즈 v1 해설</title>");
+    await f.track();
+
+    const catalog = await buildCatalog(
+      await inspectSources([logicLab], { roots: { [logicLab.id]: f.root }, explicitUntracked: {} }),
+    );
+    expect(catalog.groups.map((g) => [g.sourcePath, g.kind, g.date])).toEqual([
+      ["퀴즈대비/기말퀴즈/v1", "supplement", "2026-12-16"],
+      ["퀴즈대비/기말퀴즈/파이널정리노트", "supplement", "2026-12-16"],
+      ["복습노트/실험10", "experiment", null],
+    ]);
+    const v1Group = catalog.groups.find((g) => g.sourcePath === "퀴즈대비/기말퀴즈/v1");
+    expect(v1Group?.reviewPdfs).toEqual(["퀴즈대비/기말퀴즈/v1/기말퀴즈_v1-문제.pdf"]);
+    expect(v1Group?.answerPdfs).toEqual(["퀴즈대비/기말퀴즈/v1/기말퀴즈_v1-답안.pdf"]);
+    const finalDocs = catalog.documents.filter((d) =>
+      d.sourcePath.startsWith("퀴즈대비/기말퀴즈/파이널정리노트/"),
+    );
+    expect(finalDocs.map((d) => [d.sourcePath, d.type])).toEqual([
+      ["퀴즈대비/기말퀴즈/파이널정리노트/실험06_파이널정리노트.html", "note"],
+      ["퀴즈대비/기말퀴즈/파이널정리노트/실험10_파이널정리노트.html", "note"],
+    ]);
+    const byPath = (p: string) => catalog.documents.find((d) => d.sourcePath === p);
+    expect(byPath("퀴즈대비/기말퀴즈/v1/문제해설_기말퀴즈_v1.html")?.type).toBe("explanation");
+    expect(byPath("퀴즈대비/기말퀴즈/파이널정리노트/.draft/ignored.html")).toBeUndefined();
+  } finally {
+    await f.dispose();
+  }
+});
